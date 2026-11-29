@@ -6,7 +6,9 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.GestureDetector
@@ -29,6 +31,7 @@ class MainActivity : Activity() {
   private lateinit var statusDotView: View
   private lateinit var statusTitleText: TextView
   private lateinit var statusDetailText: TextView
+  private lateinit var batteryButton: Button
   private lateinit var zoneSpinner: Spinner
   private lateinit var actionSpinner: Spinner
   private lateinit var actionButton: Button
@@ -52,10 +55,14 @@ class MainActivity : Activity() {
     StatusBarScreenOffService.onStateChanged = {
       runOnUiThread { refreshUiState() }
     }
+
+    // Prompt once on open if battery optimization is still active
+    requestIgnoreBatteryOptimizationsIfNeeded()
   }
 
   override fun onResume() {
     super.onResume()
+    StatusBarScreenOffService.reloadConfiguration()
     refreshUiState()
   }
 
@@ -64,6 +71,26 @@ class MainActivity : Activity() {
       StatusBarScreenOffService.onStateChanged = null
     }
     super.onDestroy()
+  }
+
+  private fun isIgnoringBatteryOptimizations(): Boolean {
+    val pm = getSystemService(POWER_SERVICE) as? PowerManager ?: return false
+    return pm.isIgnoringBatteryOptimizations(packageName)
+  }
+
+  @SuppressLint("BatteryLife")
+  private fun requestIgnoreBatteryOptimizationsIfNeeded() {
+    if (!isIgnoringBatteryOptimizations()) {
+      try {
+        val intent = Intent(
+          Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+          Uri.parse("package:$packageName"),
+        )
+        startActivity(intent)
+      } catch (_: Exception) {
+        // Fallback if OEM blocks direct dialog
+      }
+    }
   }
 
   private fun refreshUiState() {
@@ -79,7 +106,7 @@ class MainActivity : Activity() {
       actionOptions.getOrElse(AppPreferences.getActionMode(this)) { actionOptions[0] }
 
     if (active) {
-      statusTitleText.text = "Servicio Activo"
+      statusTitleText.text = "Servicio Activo (v1.5 Persistente)"
       statusDetailText.text = "ACTIVO — $selectedAction • $selectedZone"
       actionButton.text = "Abrir Ajustes de Accesibilidad"
       testDoubleTapBox.visibility = View.VISIBLE
@@ -89,9 +116,16 @@ class MainActivity : Activity() {
       actionButton.text = "Activar en Accesibilidad"
       testDoubleTapBox.visibility = View.GONE
     }
+
+    if (isIgnoringBatteryOptimizations()) {
+      batteryButton.visibility = View.GONE
+    } else {
+      batteryButton.visibility = View.VISIBLE
+      batteryButton.text = "Evitar que Android cierre la app (Permitir 2do plano)"
+    }
   }
 
-  @SuppressLint("ClickableViewAccessibility")
+  @SuppressLint("ClickableViewAccessibility", "BatteryLife")
   private fun buildContentView(): View {
     val rootScroll = ScrollView(this).apply {
       setBackgroundColor(Color.parseColor("#F5F7FA"))
@@ -150,6 +184,30 @@ class MainActivity : Activity() {
       bottomMargin = dp(16)
     }
     container.addView(statusCard, cardParams)
+
+    // Battery Optimization Exemption Button (only visible if not yet exempted)
+    batteryButton = Button(this).apply {
+      isAllCaps = false
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+      setTextColor(Color.WHITE)
+      background = roundedRect(Color.parseColor("#E65100"), dp(12).toFloat())
+      setPadding(dp(16), dp(14), dp(16), dp(14))
+      setOnClickListener {
+        try {
+          val intent = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:$packageName"),
+          )
+          startActivity(intent)
+        } catch (_: Exception) {
+          startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+      }
+    }
+    val batteryBtnParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+      bottomMargin = dp(16)
+    }
+    container.addView(batteryButton, batteryBtnParams)
 
     // Settings Card with the two Selects (Spinners)
     val settingsCard = LinearLayout(this).apply {
@@ -291,26 +349,20 @@ class MainActivity : Activity() {
       background = roundedRect(Color.WHITE, dp(14).toFloat(), Color.parseColor("#E0E4EB"), dp(1))
 
       val title = TextView(this@MainActivity).apply {
-        text = "Cómo funciona:"
+        text = "Protección contra cierres en Oukitel WP56:"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(Color.parseColor("#1A1C1E"))
         setPadding(0, 0, 0, dp(8))
       }
       val step1 = TextView(this@MainActivity).apply {
-        text = "• En el escritorio y barra superior: Detecta el doble toque en cualquier parte cuando estás en el escritorio (pantalla de inicio). Si abres una app (calculadora, juegos, WhatsApp, etc.), solo se apaga si haces doble toque en la barra superior."
+        text = "• Servicio persistente: Ahora se ejecuta como servicio en primer plano y se oculta de la lista de apps recientes (□) para que el botón «Limpiar todo» no lo cierre."
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         setTextColor(Color.parseColor("#3C4043"))
         setPadding(0, 0, 0, dp(6))
       }
       val step2 = TextView(this@MainActivity).apply {
-        text = "• Solo en la barra superior: Detecta el doble toque únicamente en la barra de estado de arriba."
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        setTextColor(Color.parseColor("#3C4043"))
-        setPadding(0, 0, 0, dp(6))
-      }
-      val step3 = TextView(this@MainActivity).apply {
-        text = "• Encender pantalla: Al estar apagada la pantalla, detecta dos toques firmes seguidos sobre la pantalla para encenderla."
+        text = "• Auto-reparación: Cada vez que enciendes o desbloqueas la pantalla, el servicio verifica y restaura automáticamente las zonas táctiles."
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         setTextColor(Color.parseColor("#3C4043"))
       }
@@ -318,7 +370,6 @@ class MainActivity : Activity() {
       addView(title)
       addView(step1)
       addView(step2)
-      addView(step3)
     }
     container.addView(instructionsCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
