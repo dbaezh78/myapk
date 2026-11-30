@@ -249,9 +249,17 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
         }
 
         val nowOnHome = isLauncherPackage(pkg)
-        if (isOnHomeScreen != nowOnHome) {
-          isOnHomeScreen = nowOnHome
-          lastOutsideTapTime = 0L
+        if (nowOnHome) {
+          if (!isOnHomeScreen) {
+            isOnHomeScreen = true
+            lastOutsideTapTime = 0L
+          }
+        } else {
+          val actuallyOnHome = isCurrentWindowLauncher()
+          if (isOnHomeScreen != actuallyOnHome) {
+            isOnHomeScreen = actuallyOnHome
+            lastOutsideTapTime = 0L
+          }
         }
         updateKeyboardVisibilityFromWindows()
       }
@@ -262,6 +270,41 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     isKeyboardOpen = isKeyboardReallyOpen()
   }
 
+  private fun isCurrentWindowLauncher(): Boolean {
+    try {
+      val rootNode = rootInActiveWindow
+      if (rootNode != null) {
+        val pkg = rootNode.packageName?.toString()
+        if (!pkg.isNullOrEmpty() && pkg != packageName && pkg != "com.android.systemui" && pkg != "android") {
+          val onHome = isLauncherPackage(pkg)
+          isOnHomeScreen = onHome
+          return onHome
+        }
+      }
+    } catch (_: Exception) {
+      // Ignored
+    }
+
+    try {
+      val winList = windows
+      if (!winList.isNullOrEmpty()) {
+        val appWin = winList.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
+          ?: winList.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
+          ?: winList.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val pkg = appWin?.root?.packageName?.toString()
+        if (!pkg.isNullOrEmpty() && pkg != packageName && pkg != "com.android.systemui" && pkg != "android") {
+          val onHome = isLauncherPackage(pkg)
+          isOnHomeScreen = onHome
+          return onHome
+        }
+      }
+    } catch (_: Exception) {
+      // Ignored
+    }
+
+    return isOnHomeScreen
+  }
+
   private fun isKeyboardReallyOpen(): Boolean {
     try {
       val winList = windows
@@ -270,7 +313,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
       val rect = android.graphics.Rect()
       imeWin.getBoundsInScreen(rect)
       val displayHeight = resources.displayMetrics.heightPixels
-      return rect.height() >= 150 && rect.bottom >= (displayHeight - 120)
+      return rect.height() >= 150 && rect.bottom >= (displayHeight - 200)
     } catch (_: Exception) {
       return false
     }
@@ -522,7 +565,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   }
 
   private fun handleDesktopTouch() {
-    if (!isOnHomeScreen) {
+    if (!isCurrentWindowLauncher()) {
       lastOutsideTapTime = 0L
       return
     }

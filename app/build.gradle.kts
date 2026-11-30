@@ -10,8 +10,8 @@ android {
     applicationId = "com.oukitel.wp56.screenoff"
     minSdk = 26
     targetSdk = 34
-    versionCode = 9
-    versionName = "1.7"
+    versionCode = 10
+    versionName = "1.8"
   }
 
   signingConfigs {
