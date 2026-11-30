@@ -22,6 +22,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
@@ -51,6 +53,9 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   private var lastHealthCheckTime: Long = 0L
   @Volatile
   private var lastTextInputEventTime: Long = 0L
+
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var pendingLockRunnable: Runnable? = null
 
   // Home screen (Escritorio) and keyboard state tracked without blocking onTouch IPC
   private val homeLauncherPackages = mutableSetOf<String>()
@@ -196,10 +201,12 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
       AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
         lastScrollEventTime = SystemClock.uptimeMillis()
         lastOutsideTapTime = 0L
+        cancelPendingLock()
       }
       AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
         lastTextInputEventTime = SystemClock.uptimeMillis()
         lastOutsideTapTime = 0L
+        cancelPendingLock()
       }
       AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
         updateKeyboardVisibilityFromWindows()
@@ -341,6 +348,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   }
 
   override fun onDestroy() {
+    cancelPendingLock()
     try {
       unregisterReceiver(screenStateReceiver)
     } catch (_: Exception) {
@@ -564,29 +572,47 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     }
   }
 
+  private fun cancelPendingLock() {
+    pendingLockRunnable?.let { mainHandler.removeCallbacks(it) }
+    pendingLockRunnable = null
+  }
+
+  private fun scheduleDesktopLock() {
+    cancelPendingLock()
+    val runnable = Runnable {
+      pendingLockRunnable = null
+      lockScreenIfEnabled()
+    }
+    pendingLockRunnable = runnable
+    mainHandler.postDelayed(runnable, 135L)
+  }
+
   private fun handleDesktopTouch() {
     if (!isCurrentWindowLauncher()) {
       lastOutsideTapTime = 0L
+      cancelPendingLock()
       return
     }
     if (!AppPreferences.isTurnOffEnabled(this)) return
     if (AppPreferences.getTouchZone(this) != AppPreferences.ZONE_ANYWHERE) return
 
     val now = SystemClock.uptimeMillis()
-    if (now - lastScrollEventTime < 350L) {
+    if (now - lastScrollEventTime < 700L) {
       lastOutsideTapTime = 0L
+      cancelPendingLock()
       return
     }
 
     if (isTypingOrKeyboardActive()) {
       lastOutsideTapTime = 0L
+      cancelPendingLock()
       return
     }
 
     val delta = now - lastOutsideTapTime
     if (delta in 65L..400L) {
       lastOutsideTapTime = 0L
-      lockScreenIfEnabled()
+      scheduleDesktopLock()
     } else {
       lastOutsideTapTime = now
     }
