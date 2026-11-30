@@ -33,6 +33,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import kotlin.math.abs
@@ -48,6 +49,8 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   private var lastOutsideTapTime: Long = 0L
   private var lastScrollEventTime: Long = 0L
   private var lastHealthCheckTime: Long = 0L
+  @Volatile
+  private var lastTextInputEventTime: Long = 0L
 
   // Home screen (Escritorio) and keyboard state tracked without blocking onTouch IPC
   private val homeLauncherPackages = mutableSetOf<String>()
@@ -194,6 +197,17 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
         lastScrollEventTime = SystemClock.uptimeMillis()
         lastOutsideTapTime = 0L
       }
+      AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+        lastTextInputEventTime = SystemClock.uptimeMillis()
+        lastOutsideTapTime = 0L
+      }
+      AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
+        val cls = ev.className?.toString().orEmpty().lowercase()
+        if (cls.contains("edittext") || cls.contains("search") || cls.contains("input") || cls.contains("text")) {
+          lastTextInputEventTime = SystemClock.uptimeMillis()
+          lastOutsideTapTime = 0L
+        }
+      }
       AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
         updateKeyboardVisibilityFromWindows()
       }
@@ -252,10 +266,31 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
 
   private fun updateKeyboardVisibilityFromWindows() {
     try {
-      isKeyboardOpen = windows?.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } == true
+      val winList = windows
+      val hasIme = winList?.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } == true
+      isKeyboardOpen = hasIme
     } catch (_: Exception) {
       isKeyboardOpen = false
     }
+  }
+
+  private fun isInputOrKeyboardActive(): Boolean {
+    if (isKeyboardOpen) return true
+    val now = SystemClock.uptimeMillis()
+    if (now - lastTextInputEventTime < 2500L) {
+      return true
+    }
+    try {
+      val root = rootInActiveWindow ?: return false
+      val focusedInput = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+      if (focusedInput != null) {
+        focusedInput.recycle()
+        return true
+      }
+    } catch (_: Exception) {
+      // Ignored
+    }
+    return false
   }
 
   override fun onInterrupt() {
@@ -501,7 +536,12 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     if (AppPreferences.getTouchZone(this) != AppPreferences.ZONE_ANYWHERE) return
 
     val now = SystemClock.uptimeMillis()
-    if (now - lastScrollEventTime < 350L) {
+    if (now - lastScrollEventTime < 450L) {
+      lastOutsideTapTime = 0L
+      return
+    }
+
+    if (isInputOrKeyboardActive()) {
       lastOutsideTapTime = 0L
       return
     }

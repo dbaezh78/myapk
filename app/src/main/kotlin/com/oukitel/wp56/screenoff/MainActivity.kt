@@ -2,12 +2,18 @@ package com.oukitel.wp56.screenoff
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.TypedValue
@@ -25,6 +31,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
 
@@ -35,6 +42,7 @@ class MainActivity : Activity() {
   private lateinit var zoneSpinner: Spinner
   private lateinit var actionSpinner: Spinner
   private lateinit var actionButton: Button
+  private lateinit var updateButton: Button
   private lateinit var testDoubleTapBox: LinearLayout
 
   private val zoneOptions = arrayOf(
@@ -106,7 +114,7 @@ class MainActivity : Activity() {
       actionOptions.getOrElse(AppPreferences.getActionMode(this)) { actionOptions[0] }
 
     if (active) {
-      statusTitleText.text = "Servicio Activo (v1.5 Persistente)"
+      statusTitleText.text = "Servicio Activo (v1.6 Persistente)"
       statusDetailText.text = "ACTIVO — $selectedAction • $selectedZone"
       actionButton.text = "Abrir Ajustes de Accesibilidad"
       testDoubleTapBox.visibility = View.VISIBLE
@@ -342,6 +350,24 @@ class MainActivity : Activity() {
     }
     container.addView(actionButton, buttonParams)
 
+    // Update Button
+    updateButton = Button(this).apply {
+      isAllCaps = false
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+      setTypeface(typeface, Typeface.BOLD)
+      setTextColor(Color.WHITE)
+      background = roundedRect(Color.parseColor("#0F9D58"), dp(12).toFloat())
+      setPadding(dp(16), dp(14), dp(16), dp(14))
+      text = "Actualizar APK desde GitHub"
+      setOnClickListener {
+        triggerAppUpdate()
+      }
+    }
+    val updateParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+      bottomMargin = dp(16)
+    }
+    container.addView(updateButton, updateParams)
+
     // Instructions Card
     val instructionsCard = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
@@ -430,5 +456,93 @@ class MainActivity : Activity() {
       value.toFloat(),
       resources.displayMetrics,
     ).toInt()
+  }
+
+  private fun triggerAppUpdate() {
+    try {
+      val downloadManager = getSystemService(DOWNLOAD_SERVICE) as? DownloadManager
+      if (downloadManager == null) {
+        openUpdateInBrowser()
+        return
+      }
+
+      val uri = Uri.parse(UPDATE_URL)
+      val request = DownloadManager.Request(uri).apply {
+        setTitle("dTouchoff.apk")
+        setDescription("Descargando actualización desde GitHub Pages...")
+        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "dTouchoff.apk")
+        setMimeType("application/vnd.android.package-archive")
+      }
+
+      val downloadId = downloadManager.enqueue(request)
+
+      val onCompleteReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+          val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+          if (id == downloadId) {
+            try {
+              context?.unregisterReceiver(this)
+            } catch (_: Exception) {
+              // Ignored
+            }
+
+            val downloadedUri = downloadManager.getUriForDownloadedFile(downloadId)
+            if (downloadedUri != null) {
+              val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(downloadedUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+              try {
+                context?.startActivity(installIntent)
+              } catch (_: Exception) {
+                Toast.makeText(
+                  context,
+                  "Descarga completada en la carpeta Descargas. Toca para instalar.",
+                  Toast.LENGTH_LONG,
+                ).show()
+              }
+            }
+          }
+        }
+      }
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        registerReceiver(
+          onCompleteReceiver,
+          IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+          RECEIVER_EXPORTED,
+        )
+      } else {
+        registerReceiver(
+          onCompleteReceiver,
+          IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+        )
+      }
+
+      Toast.makeText(
+        this,
+        "Descargando dTouchoff.apk... Al finalizar se abrirá el instalador.",
+        Toast.LENGTH_LONG,
+      ).show()
+    } catch (_: Exception) {
+      openUpdateInBrowser()
+    }
+  }
+
+  private fun openUpdateInBrowser() {
+    try {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_URL)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      startActivity(intent)
+      Toast.makeText(this, "Abriendo enlace de descarga en el navegador...", Toast.LENGTH_SHORT).show()
+    } catch (e: Exception) {
+      Toast.makeText(this, "Error al abrir enlace: ${e.message}", Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  companion object {
+    private const val UPDATE_URL = "http://dbaezh78.github.io/myapk/dTouchoff.apk"
   }
 }
