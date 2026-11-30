@@ -114,7 +114,7 @@ class MainActivity : Activity() {
       actionOptions.getOrElse(AppPreferences.getActionMode(this)) { actionOptions[0] }
 
     if (active) {
-      statusTitleText.text = "Servicio Activo (v1.9 Persistente)"
+      statusTitleText.text = "Servicio Activo (v2.0 Persistente)"
       statusDetailText.text = "ACTIVO — $selectedAction • $selectedZone"
       actionButton.text = "Abrir Ajustes de Accesibilidad"
       testDoubleTapBox.visibility = View.VISIBLE
