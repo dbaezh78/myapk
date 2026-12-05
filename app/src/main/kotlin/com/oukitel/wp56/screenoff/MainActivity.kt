@@ -3,7 +3,9 @@ package com.oukitel.wp56.screenoff
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.DownloadManager
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,6 +16,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.TypedValue
@@ -27,6 +31,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -38,12 +43,15 @@ class MainActivity : Activity() {
   private lateinit var statusDotView: View
   private lateinit var statusTitleText: TextView
   private lateinit var statusDetailText: TextView
+  private lateinit var restartButton: Button
   private lateinit var batteryButton: Button
   private lateinit var zoneSpinner: Spinner
   private lateinit var actionSpinner: Spinner
   private lateinit var actionButton: Button
   private lateinit var updateButton: Button
   private lateinit var testDoubleTapBox: LinearLayout
+  private val widgetCheckBoxes = mutableMapOf<String, CheckBox>()
+  private var isUpdatingWidgetCheckBoxes = false
 
   private val zoneOptions = arrayOf(
     "En el escritorio y barra superior",
@@ -71,6 +79,7 @@ class MainActivity : Activity() {
   override fun onResume() {
     super.onResume()
     StatusBarScreenOffService.reloadConfiguration()
+    QuickControlsWidgetProvider.updateAllWidgets(this)
     refreshUiState()
   }
 
@@ -102,27 +111,42 @@ class MainActivity : Activity() {
   }
 
   private fun refreshUiState() {
-    val active = StatusBarScreenOffService.isServiceEnabled(this)
-    val dotDrawable = GradientDrawable().apply {
-      shape = GradientDrawable.OVAL
-      setColor(if (active) Color.parseColor("#2E7D32") else Color.parseColor("#C62828"))
+    val connected = StatusBarScreenOffService.isConnectedNow()
+    val enabledInSettings = StatusBarScreenOffService.isServiceEnabled(this)
+
+    val dotColor = when {
+      connected -> Color.parseColor("#2E7D32")
+      enabledInSettings -> Color.parseColor("#EF6C00")
+      else -> Color.parseColor("#C62828")
     }
-    statusDotView.background = dotDrawable
+    statusDotView.background = GradientDrawable().apply {
+      shape = GradientDrawable.OVAL
+      setColor(dotColor)
+    }
 
     val selectedZone = zoneOptions.getOrElse(AppPreferences.getTouchZone(this)) { zoneOptions[0] }
     val selectedAction =
       actionOptions.getOrElse(AppPreferences.getActionMode(this)) { actionOptions[0] }
 
-    if (active) {
-      statusTitleText.text = "Servicio Activo (v2.0 Persistente)"
-      statusDetailText.text = "ACTIVO — $selectedAction • $selectedZone"
-      actionButton.text = "Abrir Ajustes de Accesibilidad"
-      testDoubleTapBox.visibility = View.VISIBLE
-    } else {
-      statusTitleText.text = "Servicio Inactivo"
-      statusDetailText.text = "INACTIVO — Activa el servicio de accesibilidad para empezar"
-      actionButton.text = "Activar en Accesibilidad"
-      testDoubleTapBox.visibility = View.GONE
+    when {
+      connected -> {
+        statusTitleText.text = "Servicio Activo (v2.1)"
+        statusDetailText.text = "ACTIVO — $selectedAction • $selectedZone"
+        actionButton.text = "Abrir Ajustes de Accesibilidad"
+        testDoubleTapBox.visibility = View.VISIBLE
+      }
+      enabledInSettings -> {
+        statusTitleText.text = "Servicio Pausado por Android"
+        statusDetailText.text = "Toca «Reiniciar Doble Touch» para reactivarlo al instante"
+        actionButton.text = "Abrir Ajustes de Accesibilidad"
+        testDoubleTapBox.visibility = View.GONE
+      }
+      else -> {
+        statusTitleText.text = "Servicio Inactivo"
+        statusDetailText.text = "INACTIVO — Activa el servicio de accesibilidad para empezar"
+        actionButton.text = "Activar en Accesibilidad"
+        testDoubleTapBox.visibility = View.GONE
+      }
     }
 
     if (isIgnoringBatteryOptimizations()) {
@@ -130,6 +154,60 @@ class MainActivity : Activity() {
     } else {
       batteryButton.visibility = View.VISIBLE
       batteryButton.text = "Evitar que Android cierre la app (Permitir 2do plano)"
+    }
+
+    syncWidgetCheckBoxesFromPrefs()
+  }
+
+  private fun syncWidgetCheckBoxesFromPrefs() {
+    isUpdatingWidgetCheckBoxes = true
+    val selected = AppPreferences.getWidgetButtons(this).toSet()
+    for ((id, cb) in widgetCheckBoxes) {
+      cb.isChecked = id in selected
+    }
+    isUpdatingWidgetCheckBoxes = false
+  }
+
+  private fun saveWidgetSelectionFromCheckBoxes() {
+    if (isUpdatingWidgetCheckBoxes) return
+    val selected = WidgetControlCatalog.ALL_ITEMS
+      .map { it.id }
+      .filter { id -> widgetCheckBoxes[id]?.isChecked == true }
+
+    if (selected.isEmpty()) {
+      Toast.makeText(this, "Debe quedar al menos 1 botón en el widget", Toast.LENGTH_SHORT).show()
+      syncWidgetCheckBoxesFromPrefs()
+      return
+    }
+
+    AppPreferences.setWidgetButtons(this, selected)
+    QuickControlsWidgetProvider.updateAllWidgets(this)
+  }
+
+  private fun requestPinQuickControlsWidget() {
+    try {
+      val manager = AppWidgetManager.getInstance(this)
+      val provider = ComponentName(this, QuickControlsWidgetProvider::class.java)
+      if (manager.isRequestPinAppWidgetSupported) {
+        manager.requestPinAppWidget(provider, null, null)
+        Toast.makeText(
+          this,
+          "Confirma para colocar el widget en tu escritorio",
+          Toast.LENGTH_SHORT,
+        ).show()
+      } else {
+        Toast.makeText(
+          this,
+          "Mantén presionado el escritorio → Widgets → Controles Rápidos Double Touch",
+          Toast.LENGTH_LONG,
+        ).show()
+      }
+    } catch (_: Exception) {
+      Toast.makeText(
+        this,
+        "Mantén presionado el escritorio → Widgets → Controles Rápidos Double Touch",
+        Toast.LENGTH_LONG,
+      ).show()
     }
   }
 
@@ -142,7 +220,7 @@ class MainActivity : Activity() {
 
     val container = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(dp(20), dp(36), dp(20), dp(24))
+      setPadding(dp(20), dp(36), dp(20), dp(28))
     }
 
     val headerText = TextView(this).apply {
@@ -189,9 +267,28 @@ class MainActivity : Activity() {
     statusCard.addView(statusDetailText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
     val cardParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-      bottomMargin = dp(16)
+      bottomMargin = dp(12)
     }
     container.addView(statusCard, cardParams)
+
+    // Restart Double Touch Button (works right here and also available on the Widget)
+    restartButton = Button(this).apply {
+      isAllCaps = false
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+      setTypeface(typeface, Typeface.BOLD)
+      setTextColor(Color.WHITE)
+      background = roundedRect(Color.parseColor("#00796B"), dp(12).toFloat())
+      setPadding(dp(16), dp(14), dp(16), dp(14))
+      text = "↻  Reiniciar Doble Touch"
+      setOnClickListener {
+        StatusBarScreenOffService.restartFromUserAction(this@MainActivity, canOpenSettings = true)
+        Handler(Looper.getMainLooper()).postDelayed({ refreshUiState() }, 450L)
+      }
+    }
+    val restartParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+      bottomMargin = dp(14)
+    }
+    container.addView(restartButton, restartParams)
 
     // Battery Optimization Exemption Button (only visible if not yet exempted)
     batteryButton = Button(this).apply {
@@ -216,6 +313,118 @@ class MainActivity : Activity() {
       bottomMargin = dp(16)
     }
     container.addView(batteryButton, batteryBtnParams)
+
+    // Widget Customization Card
+    val widgetCard = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(18), dp(18), dp(18), dp(18))
+      background = roundedRect(Color.WHITE, dp(14).toFloat(), Color.parseColor("#E0E4EB"), dp(1))
+    }
+
+    val widgetTitle = TextView(this).apply {
+      text = "Widget de Controles Rápidos"
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+      setTypeface(typeface, Typeface.BOLD)
+      setTextColor(Color.parseColor("#1A1C1E"))
+    }
+    widgetCard.addView(widgetTitle, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+    val widgetSubtitle = TextView(this).apply {
+      text = "Selecciona los botones que quieres mostrar en tu widget del escritorio (los cambios se aplican al instante):"
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+      setTextColor(Color.parseColor("#5F6368"))
+      setPadding(0, dp(4), 0, dp(12))
+    }
+    widgetCard.addView(widgetSubtitle, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+    val addWidgetBtn = Button(this).apply {
+      isAllCaps = false
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+      setTypeface(typeface, Typeface.BOLD)
+      setTextColor(Color.WHITE)
+      background = roundedRect(Color.parseColor("#3949AB"), dp(10).toFloat())
+      setPadding(dp(14), dp(12), dp(14), dp(12))
+      text = "+  Añadir Widget al escritorio"
+      setOnClickListener { requestPinQuickControlsWidget() }
+    }
+    val addWidgetParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+      bottomMargin = dp(12)
+    }
+    widgetCard.addView(addWidgetBtn, addWidgetParams)
+
+    val selectedSet = AppPreferences.getWidgetButtons(this).toSet()
+    widgetCheckBoxes.clear()
+    for (item in WidgetControlCatalog.ALL_ITEMS) {
+      val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(4), dp(6), dp(4), dp(6))
+      }
+
+      val checkBox = CheckBox(this).apply {
+        isChecked = item.id in selectedSet
+        setOnCheckedChangeListener { _, _ ->
+          saveWidgetSelectionFromCheckBoxes()
+        }
+      }
+      widgetCheckBoxes[item.id] = checkBox
+
+      val textCol = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(6), 0, 0, 0)
+      }
+
+      val nameTv = TextView(this).apply {
+        text = item.fullName
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(Color.parseColor("#1A1C1E"))
+      }
+      val descTv = TextView(this).apply {
+        text = item.description
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextColor(Color.parseColor("#5F6368"))
+      }
+      textCol.addView(nameTv)
+      textCol.addView(descTv)
+
+      row.addView(checkBox, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+      row.addView(textCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+      row.setOnClickListener {
+        checkBox.isChecked = !checkBox.isChecked
+      }
+
+      widgetCard.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
+
+    val resetDefaultsBtn = Button(this).apply {
+      isAllCaps = false
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+      setTextColor(Color.parseColor("#1A73E8"))
+      background = roundedRect(
+        Color.parseColor("#F1F5FD"),
+        dp(10).toFloat(),
+        Color.parseColor("#C6DAF9"),
+        dp(1),
+      )
+      setPadding(dp(12), dp(10), dp(12), dp(10))
+      text = "Restaurar botones por defecto (Wi-Fi, BT, Volumen, Ahorro, Reiniciar)"
+      setOnClickListener {
+        AppPreferences.setWidgetButtons(this@MainActivity, WidgetControlCatalog.DEFAULT_IDS)
+        syncWidgetCheckBoxesFromPrefs()
+        QuickControlsWidgetProvider.updateAllWidgets(this@MainActivity)
+        Toast.makeText(this@MainActivity, "Botones por defecto restaurados", Toast.LENGTH_SHORT).show()
+      }
+    }
+    val resetParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+      topMargin = dp(10)
+    }
+    widgetCard.addView(resetDefaultsBtn, resetParams)
+
+    val widgetCardParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+      bottomMargin = dp(16)
+    }
+    container.addView(widgetCard, widgetCardParams)
 
     // Settings Card with the two Selects (Spinners)
     val settingsCard = LinearLayout(this).apply {
@@ -330,7 +539,7 @@ class MainActivity : Activity() {
     }
     container.addView(testDoubleTapBox, testBoxParams)
 
-    // Action Button
+    // Accessibility Action Button
     actionButton = Button(this).apply {
       isAllCaps = false
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
@@ -346,7 +555,7 @@ class MainActivity : Activity() {
       }
     }
     val buttonParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-      bottomMargin = dp(16)
+      bottomMargin = dp(14)
     }
     container.addView(actionButton, buttonParams)
 
@@ -375,20 +584,20 @@ class MainActivity : Activity() {
       background = roundedRect(Color.WHITE, dp(14).toFloat(), Color.parseColor("#E0E4EB"), dp(1))
 
       val title = TextView(this@MainActivity).apply {
-        text = "Protección contra cierres en Oukitel WP56:"
+        text = "Estabilidad y Widgets (v2.1):"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(Color.parseColor("#1A1C1E"))
         setPadding(0, 0, 0, dp(8))
       }
       val step1 = TextView(this@MainActivity).apply {
-        text = "• Servicio persistente: Ahora se ejecuta como servicio en primer plano y se oculta de la lista de apps recientes (□) para que el botón «Limpiar todo» no lo cierre."
+        text = "• Reinicio rápido: Si alguna vez deja de responder el doble toque, toca «Reiniciar» en el widget o aquí en la app para reactivarlo en 1 segundo."
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         setTextColor(Color.parseColor("#3C4043"))
         setPadding(0, 0, 0, dp(6))
       }
       val step2 = TextView(this@MainActivity).apply {
-        text = "• Auto-reparación: Cada vez que enciendes o desbloqueas la pantalla, el servicio verifica y restaura automáticamente las zonas táctiles."
+        text = "• Auto-reparación cada 60s y al desbloquear: El servicio verifica automáticamente las capas táctiles sin bloquear los toques."
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         setTextColor(Color.parseColor("#3C4043"))
       }

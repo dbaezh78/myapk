@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_container_bg"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="6dp">
+
+    <!-- Row 0 (slots 0..4) -->
+    <LinearLayout
+        android:id="@+id/widget_row_0"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout android:id="@+id/slot_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_0" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" android:src="@drawable/ic_qs_wifi" />
+            <TextView android:id="@+id/slot_label_0" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:text="Wi-Fi" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_1" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" android:src="@drawable/ic_qs_bluetooth" />
+            <TextView android:id="@+id/slot_label_1" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:text="Bluetooth" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_on" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_2" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" android:src="@drawable/ic_qs_volume_on" />
+            <TextView android:id="@+id/slot_label_2" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:text="Sonido" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_3" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" android:src="@drawable/ic_qs_battery_saver" />
+            <TextView android:id="@+id/slot_label_3" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:text="Ahorro" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_on_green" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_4" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" android:src="@drawable/ic_qs_restart" />
+            <TextView android:id="@+id/slot_label_4" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:text="Reiniciar" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Row 1 (slots 5..9) -->
+    <LinearLayout
+        android:id="@+id/widget_row_1"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <LinearLayout android:id="@+id/slot_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_5" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_5" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_6" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_6" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_7" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_7" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_8" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_8" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_9" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_9" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_9" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Row 2 (slots 10..14) -->
+    <LinearLayout
+        android:id="@+id/widget_row_2"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <LinearLayout android:id="@+id/slot_10" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_10" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_10" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_11" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_11" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_11" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_12" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_12" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_12" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_13" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_13" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_13" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_14" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_14" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_14" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Row 3 (slots 15..19) -->
+    <LinearLayout
+        android:id="@+id/widget_row_3"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <LinearLayout android:id="@+id/slot_15" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_15" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_15" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_16" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_16" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_16" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_17" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_17" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_17" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_18" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_18" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_18" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/slot_19" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="3dp" android:layout_weight="1" android:background="@drawable/widget_btn_off" android:gravity="center" android:orientation="vertical" android:padding="4dp">
+            <ImageView android:id="@+id/slot_icon_19" android:layout_width="22dp" android:layout_height="22dp" android:contentDescription="@null" />
+            <TextView android:id="@+id/slot_label_19" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+</LinearLayout>

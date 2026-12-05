@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">Apagar Pantalla Double Touch</string>
     <string name="accessibility_service_label">Apagar Pantalla Double Touch</string>
-    <string name="accessibility_service_description">Permite apagar o encender la pantalla al hacer doble toque en la barra superior o en cualquier parte de la pantalla.</string>
+    <string name="accessibility_service_description">Permite apagar o encender la pantalla al hacer doble toque en la barra superior o en el escritorio, e incluye widgets de accesos rápidos.</string>
+    <string name="widget_name">Controles Rápidos Double Touch</string>
+    <string name="widget_description">Wi-Fi, Bluetooth, Volumen, Ahorro de batería, Reiniciar Doble Touch y más botones configurables.</string>
 </resources>
