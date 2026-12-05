@@ -130,7 +130,7 @@ class MainActivity : Activity() {
 
     when {
       connected -> {
-        statusTitleText.text = "Servicio Activo (v2.1)"
+        statusTitleText.text = "Servicio Activo (v2.2)"
         statusDetailText.text = "ACTIVO — $selectedAction • $selectedZone"
         actionButton.text = "Abrir Ajustes de Accesibilidad"
         testDoubleTapBox.visibility = View.VISIBLE

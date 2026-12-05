@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -103,7 +104,6 @@ class QuickControlsWidgetProvider : AppWidgetProvider() {
       val items = selectedIds.mapNotNull { WidgetControlCatalog.findById(it) }
       val views = RemoteViews(context.packageName, R.layout.widget_quick_controls)
 
-      // Distribute buttons symmetrically across rows of up to 5 columns
       val rowsData = distributeIntoRows(items)
 
       for (rowIdx in ROW_IDS.indices) {
@@ -146,22 +146,18 @@ class QuickControlsWidgetProvider : AppWidgetProvider() {
       item: WidgetControlItem,
     ) {
       val isActive = WidgetControlCatalog.isControlActive(context, item.id)
-      val bgRes = if (isActive) {
-        when (item.activeBgStyle) {
-          WidgetControlItem.BG_GREEN -> R.drawable.widget_btn_on_green
-          WidgetControlItem.BG_ORANGE -> R.drawable.widget_btn_on_orange
-          else -> R.drawable.widget_btn_on
-        }
-      } else {
-        R.drawable.widget_btn_off
-      }
-
+      val bgRes = if (isActive) R.drawable.widget_btn_on else R.drawable.widget_btn_off
       val iconRes = if (!isActive && item.altIconRes != item.iconRes) item.altIconRes else item.iconRes
       val label = WidgetControlCatalog.getDisplayLabel(context, item, isActive)
 
       views.setInt(SLOT_CONTAINER_IDS[slotIndex], "setBackgroundResource", bgRes)
       views.setImageViewResource(SLOT_ICON_IDS[slotIndex], iconRes)
+      views.setInt(SLOT_ICON_IDS[slotIndex], "setImageAlpha", if (isActive) 255 else 145)
       views.setTextViewText(SLOT_LABEL_IDS[slotIndex], label)
+      views.setTextColor(
+        SLOT_LABEL_IDS[slotIndex],
+        if (isActive) Color.WHITE else Color.parseColor("#B8FFFFFF"),
+      )
 
       val pendingIntent = buildPendingIntent(context, slotIndex, item)
       views.setOnClickPendingIntent(SLOT_CONTAINER_IDS[slotIndex], pendingIntent)
@@ -179,7 +175,11 @@ class QuickControlsWidgetProvider : AppWidgetProvider() {
         val activityIntent = Intent(context, WidgetActionActivity::class.java).apply {
           action = "$ACTION_WIDGET_CLICK.${item.id}"
           putExtra(EXTRA_CONTROL_ID, item.id)
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+          addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+              Intent.FLAG_ACTIVITY_CLEAR_TOP or
+              Intent.FLAG_ACTIVITY_NO_ANIMATION,
+          )
         }
         PendingIntent.getActivity(context, requestCode, activityIntent, flags)
       } else {

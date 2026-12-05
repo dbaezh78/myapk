@@ -1,7 +1,6 @@
 package com.oukitel.wp56.screenoff
 
 import android.app.NotificationManager
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Context
@@ -12,7 +11,6 @@ import android.location.LocationManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.Uri
 import android.net.wifi.WifiManager
 import android.nfc.NfcAdapter
 import android.os.Build
@@ -27,15 +25,8 @@ data class WidgetControlItem(
   val description: String,
   val iconRes: Int,
   val altIconRes: Int = iconRes,
-  val activeBgStyle: Int = BG_BLUE,
   val needsActivityLaunch: Boolean = false,
-) {
-  companion object {
-    const val BG_BLUE = 0
-    const val BG_ORANGE = 1
-    const val BG_GREEN = 2
-  }
-}
+)
 
 object WidgetControlCatalog {
   const val ID_WIFI = "wifi"
@@ -68,7 +59,7 @@ object WidgetControlCatalog {
       id = ID_WIFI,
       shortLabel = "Wi-Fi",
       fullName = "Wi-Fi",
-      description = "Enciende o apaga el Wi-Fi",
+      description = "Enciende o apaga el Wi-Fi directamente",
       iconRes = R.drawable.ic_qs_wifi,
       needsActivityLaunch = true,
     ),
@@ -76,13 +67,13 @@ object WidgetControlCatalog {
       id = ID_BLUETOOTH,
       shortLabel = "Bluetooth",
       fullName = "Bluetooth",
-      description = "Enciende o apaga el Bluetooth",
+      description = "Enciende o apaga el Bluetooth directamente",
       iconRes = R.drawable.ic_qs_bluetooth,
       needsActivityLaunch = true,
     ),
     WidgetControlItem(
       id = ID_VOLUME,
-      shortLabel = "Volumen",
+      shortLabel = "Sonido",
       fullName = "Volumen (Sonido / Silencio)",
       description = "Activa o silencia el sonido al instante",
       iconRes = R.drawable.ic_qs_volume_on,
@@ -93,9 +84,8 @@ object WidgetControlCatalog {
       id = ID_BATTERY_SAVER,
       shortLabel = "Ahorro",
       fullName = "Ahorro de batería",
-      description = "Enciende o apaga el ahorro de batería",
+      description = "Enciende o apaga el ahorro de batería directamente",
       iconRes = R.drawable.ic_qs_battery_saver,
-      activeBgStyle = WidgetControlItem.BG_ORANGE,
       needsActivityLaunch = true,
     ),
     WidgetControlItem(
@@ -104,7 +94,6 @@ object WidgetControlCatalog {
       fullName = "Reiniciar Doble Touch",
       description = "Reinicia y reactiva el doble toque al instante",
       iconRes = R.drawable.ic_qs_restart,
-      activeBgStyle = WidgetControlItem.BG_GREEN,
       needsActivityLaunch = true,
     ),
     WidgetControlItem(
@@ -113,14 +102,13 @@ object WidgetControlCatalog {
       fullName = "Linterna",
       description = "Enciende o apaga la linterna al instante",
       iconRes = R.drawable.ic_qs_flashlight,
-      activeBgStyle = WidgetControlItem.BG_ORANGE,
       needsActivityLaunch = false,
     ),
     WidgetControlItem(
       id = ID_MOBILE_DATA,
       shortLabel = "Datos",
       fullName = "Datos móviles",
-      description = "Control rápido de datos móviles e internet",
+      description = "Enciende o apaga los datos móviles directamente",
       iconRes = R.drawable.ic_qs_mobile_data,
       needsActivityLaunch = true,
     ),
@@ -134,7 +122,7 @@ object WidgetControlCatalog {
     ),
     WidgetControlItem(
       id = ID_LOCATION,
-      shortLabel = "Ubicación",
+      shortLabel = "GPS",
       fullName = "Ubicación (GPS)",
       description = "Activa o desactiva la ubicación GPS",
       iconRes = R.drawable.ic_qs_location,
@@ -146,20 +134,19 @@ object WidgetControlCatalog {
       fullName = "Modo avión",
       description = "Activa o desactiva el modo avión",
       iconRes = R.drawable.ic_qs_airplane,
-      activeBgStyle = WidgetControlItem.BG_ORANGE,
       needsActivityLaunch = true,
     ),
     WidgetControlItem(
       id = ID_HOTSPOT,
-      shortLabel = "Zona Wi-Fi",
+      shortLabel = "Hotspot",
       fullName = "Zona Wi-Fi (Hotspot)",
-      description = "Compartir internet por Zona Wi-Fi",
+      description = "Enciende o apaga Zona Wi-Fi",
       iconRes = R.drawable.ic_qs_hotspot,
       needsActivityLaunch = true,
     ),
     WidgetControlItem(
       id = ID_DND,
-      shortLabel = "No molest.",
+      shortLabel = "No mol.",
       fullName = "No molestar",
       description = "Activa o desactiva No molestar",
       iconRes = R.drawable.ic_qs_dnd,
@@ -171,7 +158,6 @@ object WidgetControlCatalog {
       fullName = "Brillo automático",
       description = "Activa o desactiva el brillo automático",
       iconRes = R.drawable.ic_qs_brightness,
-      activeBgStyle = WidgetControlItem.BG_ORANGE,
       needsActivityLaunch = true,
     ),
     WidgetControlItem(
@@ -268,6 +254,7 @@ object WidgetControlCatalog {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             lm?.isLocationEnabled == true
           } else {
+            @Suppress("DEPRECATION")
             Settings.Secure.getInt(context.contentResolver, Settings.Secure.LOCATION_MODE, 0) != 0
           }
         } catch (_: Exception) {
@@ -321,22 +308,18 @@ object WidgetControlCatalog {
     }
   }
 
-  /**
-   * Executes the control action.
-   * @param fromActivity true when called from a foreground Activity (safe to open Settings panels)
-   */
   fun executeControl(context: Context, id: String, fromActivity: Boolean) {
     when (id) {
-      ID_WIFI -> handleWifi(context, fromActivity)
-      ID_BLUETOOTH -> handleBluetooth(context, fromActivity)
+      ID_WIFI -> handleWifi(context)
+      ID_BLUETOOTH -> handleBluetooth(context)
       ID_VOLUME -> handleVolumeToggle(context)
-      ID_BATTERY_SAVER -> handleBatterySaver(context, fromActivity)
+      ID_BATTERY_SAVER -> handleBatterySaver(context)
       ID_RESTART_TOUCH -> StatusBarScreenOffService.restartFromUserAction(context, fromActivity)
       ID_FLASHLIGHT -> handleFlashlightToggle(context)
       ID_MOBILE_DATA -> handleMobileData(context)
       ID_AUTO_ROTATE -> handleAutoRotate(context)
-      ID_LOCATION -> safeStartActivity(context, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-      ID_AIRPLANE -> safeStartActivity(context, Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS))
+      ID_LOCATION -> handleLocation(context)
+      ID_AIRPLANE -> handleAirplane(context)
       ID_HOTSPOT -> handleHotspot(context)
       ID_DND -> handleDndToggle(context)
       ID_AUTO_BRIGHTNESS -> handleAutoBrightness(context)
@@ -354,32 +337,75 @@ object WidgetControlCatalog {
     }
   }
 
+  private fun resolveFirstIntent(context: Context, vararg intents: Intent): Intent {
+    val pm = context.packageManager
+    for (intent in intents) {
+      if (pm.resolveActivity(intent, 0) != null) return intent
+    }
+    return intents.last()
+  }
+
   @Suppress("DEPRECATION")
-  private fun handleWifi(context: Context, fromActivity: Boolean) {
+  private fun handleWifi(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
       try {
         val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         if (wm != null) {
           val next = !wm.isWifiEnabled
           if (wm.setWifiEnabled(next)) {
-            Toast.makeText(context, if (next) "Wi-Fi encendido" else "Wi-Fi apagado", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (next) "Wi-Fi activado" else "Wi-Fi desactivado", Toast.LENGTH_SHORT).show()
             return
           }
         }
       } catch (_: Exception) {
-        // Fall through to panel
+        // Fall through
       }
     }
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      if (safeStartActivity(context, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))) return
-      if (safeStartActivity(context, Intent(Settings.Panel.ACTION_WIFI))) return
+    val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      resolveFirstIntent(
+        context,
+        Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY),
+        Intent(Settings.Panel.ACTION_WIFI),
+        Intent(Settings.ACTION_WIFI_SETTINGS),
+      )
+    } else {
+      Intent(Settings.ACTION_WIFI_SETTINGS)
     }
-    safeStartActivity(context, Intent(Settings.ACTION_WIFI_SETTINGS))
+
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_WIFI,
+        displayName = "Wi-Fi",
+        initialState = isControlActive(context, ID_WIFI),
+        keywords = listOf("wi-fi", "wifi", "usar wi-fi", "use wi-fi"),
+        excludeKeywords = listOf(
+          "datos",
+          "mobile",
+          "sim",
+          "zona",
+          "hotspot",
+          "llamadas",
+          "automaticamente",
+          "automatically",
+          "notificar",
+          "notify",
+        ),
+        preferredViewIds = listOf("wifi_toggle"),
+        tryQuickSettingsFirst = false,
+        fallbackIntent = panelIntent,
+        allowSingleSwitchMatch = true,
+      ),
+    )
+
+    if (!started) {
+      Toast.makeText(context, "Activa Doble Touch para alternar Wi-Fi automáticamente", Toast.LENGTH_SHORT).show()
+      safeStartActivity(context, panelIntent)
+    }
   }
 
   @Suppress("DEPRECATION")
-  private fun handleBluetooth(context: Context, fromActivity: Boolean) {
+  private fun handleBluetooth(context: Context) {
     val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     val adapter = bm?.adapter
     if (adapter == null) {
@@ -387,40 +413,42 @@ object WidgetControlCatalog {
       return
     }
 
-    val isEnabled = try {
-      adapter.isEnabled
-    } catch (_: Exception) {
-      false
-    }
-
+    val isEnabled = isControlActive(context, ID_BLUETOOTH)
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
       try {
         val ok = if (isEnabled) adapter.disable() else adapter.enable()
         if (ok) {
           Toast.makeText(
             context,
-            if (isEnabled) "Bluetooth apagado" else "Bluetooth encendido",
+            if (isEnabled) "Bluetooth desactivado" else "Bluetooth activado",
             Toast.LENGTH_SHORT,
           ).show()
           return
         }
-      } catch (_: SecurityException) {
-        // Fall through to settings/dialog
       } catch (_: Exception) {
         // Fall through
       }
     }
 
-    if (!isEnabled && fromActivity) {
-      try {
-        val enableIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
-        if (safeStartActivity(context, enableIntent)) return
-      } catch (_: Exception) {
-        // Fall through to settings
-      }
-    }
+    val fallback = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_BLUETOOTH,
+        displayName = "Bluetooth",
+        initialState = isEnabled,
+        keywords = listOf("bluetooth", "usar bluetooth", "use bluetooth"),
+        excludeKeywords = listOf("compartir", "tether", "anclaje", "escaneo", "scanning"),
+        navKeywords = listOf("preferencias de conexion", "connection preferences", "bluetooth"),
+        tryQuickSettingsFirst = true,
+        fallbackIntent = fallback,
+        allowSingleSwitchMatch = true,
+      ),
+    )
 
-    safeStartActivity(context, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+    if (!started) {
+      Toast.makeText(context, "Activa Doble Touch para alternar Bluetooth automáticamente", Toast.LENGTH_SHORT).show()
+      safeStartActivity(context, fallback)
+    }
   }
 
   private fun handleVolumeToggle(context: Context) {
@@ -444,7 +472,7 @@ object WidgetControlCatalog {
         }
         Toast.makeText(
           context,
-          if (canSetSilent) "Sonido silenciado" else "Modo vibrar / multimedia silenciado",
+          if (canSetSilent) "Sonido silenciado" else "Silencio / Vibrar",
           Toast.LENGTH_SHORT,
         ).show()
       } else {
@@ -456,7 +484,7 @@ object WidgetControlCatalog {
           savedMusic > 0 -> savedMusic.coerceAtMost(maxMusic)
           else -> (maxMusic / 2).coerceAtLeast(1)
         }
-        am.setStreamVolume(AudioManager.STREAM_MUSIC, restoreMusic, AudioManager.FLAG_SHOW_UI)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, restoreMusic, 0)
         val currentRing = am.getStreamVolume(AudioManager.STREAM_RING)
         if (currentRing == 0) {
           val maxRing = am.getStreamMaxVolume(AudioManager.STREAM_RING)
@@ -464,16 +492,13 @@ object WidgetControlCatalog {
         }
         Toast.makeText(context, "Sonido activado", Toast.LENGTH_SHORT).show()
       }
-    } catch (_: SecurityException) {
-      am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
     } catch (_: Exception) {
       am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
     }
   }
 
-  private fun handleBatterySaver(context: Context, fromActivity: Boolean) {
+  private fun handleBatterySaver(context: Context) {
     val isCurrentlyOn = isControlActive(context, ID_BATTERY_SAVER)
-    // Direct toggle if user granted WRITE_SECURE_SETTINGS via ADB
     try {
       val next = if (isCurrentlyOn) 0 else 1
       if (Settings.Global.putInt(context.contentResolver, "low_power", next)) {
@@ -484,14 +509,43 @@ object WidgetControlCatalog {
         ).show()
         return
       }
-    } catch (_: SecurityException) {
-      // Expected on non-rooted/non-ADB devices
     } catch (_: Exception) {
-      // Fall through
+      // Expected without WRITE_SECURE_SETTINGS
     }
 
-    if (!safeStartActivity(context, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))) {
-      safeStartActivity(context, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
+    val fallback = Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_BATTERY_SAVER,
+        displayName = "Ahorro de batería",
+        initialState = isCurrentlyOn,
+        keywords = listOf(
+          "usar ahorro de bateria",
+          "ahorro de bateria",
+          "use battery saver",
+          "battery saver",
+        ),
+        excludeKeywords = listOf(
+          "extremo",
+          "extreme",
+          "programar",
+          "schedule",
+          "desactivar",
+          "turn off",
+          "carga",
+          "charge",
+          "90%",
+        ),
+        tryQuickSettingsFirst = false,
+        fallbackIntent = fallback,
+        allowSingleSwitchMatch = true,
+      ),
+    )
+
+    if (!started) {
+      if (!safeStartActivity(context, fallback)) {
+        safeStartActivity(context, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
+      }
     }
   }
 
@@ -521,11 +575,42 @@ object WidgetControlCatalog {
   }
 
   private fun handleMobileData(context: Context) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      if (safeStartActivity(context, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))) return
+    val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      resolveFirstIntent(
+        context,
+        Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY),
+        Intent(Settings.ACTION_DATA_ROAMING_SETTINGS),
+      )
+    } else {
+      Intent(Settings.ACTION_DATA_ROAMING_SETTINGS)
     }
-    if (!safeStartActivity(context, Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))) {
-      safeStartActivity(context, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_MOBILE_DATA,
+        displayName = "Datos móviles",
+        initialState = null,
+        keywords = listOf(
+          "datos moviles",
+          "mobile data",
+          "datos",
+          "claro",
+          "altice",
+          "viva",
+          "sim",
+          "4g",
+          "5g",
+          "lte",
+        ),
+        excludeKeywords = listOf("wi-fi", "wifi", "roaming", "itinerancia"),
+        preferredViewIds = listOf("mobile_toggle"),
+        tryQuickSettingsFirst = false,
+        fallbackIntent = panelIntent,
+      ),
+    )
+
+    if (!started) {
+      safeStartActivity(context, panelIntent)
     }
   }
 
@@ -545,7 +630,7 @@ object WidgetControlCatalog {
         )
         Toast.makeText(
           context,
-          if (next == 1) "Rotación automática activada" else "Rotación automática desactivada",
+          if (next == 1) "Rotación activada" else "Rotación desactivada",
           Toast.LENGTH_SHORT,
         ).show()
         return
@@ -553,17 +638,56 @@ object WidgetControlCatalog {
         // Fall through
       }
     }
-    Toast.makeText(
-      context,
-      "Permite 'Modificar ajustes del sistema' para cambiar rotación en 1 toque",
-      Toast.LENGTH_LONG,
-    ).show()
-    val intent = Intent(
-      Settings.ACTION_MANAGE_WRITE_SETTINGS,
-      Uri.parse("package:${context.packageName}"),
+
+    val fallback = Intent(Settings.ACTION_DISPLAY_SETTINGS)
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_AUTO_ROTATE,
+        displayName = "Rotación automática",
+        initialState = isControlActive(context, ID_AUTO_ROTATE),
+        keywords = listOf("rotacion", "girar", "auto-rotate", "rotate"),
+        tryQuickSettingsFirst = true,
+        fallbackIntent = fallback,
+      ),
     )
-    if (!safeStartActivity(context, intent)) {
-      safeStartActivity(context, Intent(Settings.ACTION_DISPLAY_SETTINGS))
+    if (!started) {
+      safeStartActivity(context, fallback)
+    }
+  }
+
+  private fun handleLocation(context: Context) {
+    val fallback = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_LOCATION,
+        displayName = "Ubicación GPS",
+        initialState = isControlActive(context, ID_LOCATION),
+        keywords = listOf("usar ubicacion", "ubicacion", "use location", "location"),
+        tryQuickSettingsFirst = false,
+        fallbackIntent = fallback,
+        allowSingleSwitchMatch = true,
+      ),
+    )
+    if (!started) {
+      safeStartActivity(context, fallback)
+    }
+  }
+
+  private fun handleAirplane(context: Context) {
+    val fallback = Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_AIRPLANE,
+        displayName = "Modo avión",
+        initialState = isControlActive(context, ID_AIRPLANE),
+        keywords = listOf("modo avion", "avion", "airplane"),
+        excludeKeywords = listOf("wi-fi", "wifi", "bluetooth"),
+        tryQuickSettingsFirst = true,
+        fallbackIntent = fallback,
+      ),
+    )
+    if (!started) {
+      safeStartActivity(context, fallback)
     }
   }
 
@@ -571,14 +695,28 @@ object WidgetControlCatalog {
     val tetherIntent = Intent().apply {
       component = ComponentName("com.android.settings", "com.android.settings.TetherSettings")
     }
-    if (!safeStartActivity(context, tetherIntent)) {
-      safeStartActivity(context, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+    val fallback = resolveFirstIntent(context, tetherIntent, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_HOTSPOT,
+        displayName = "Zona Wi-Fi",
+        initialState = null,
+        keywords = listOf("zona wi-fi", "zona wifi", "hotspot", "punto de acceso"),
+        navKeywords = listOf("zona wi-fi", "zona wifi", "wi-fi hotspot", "punto de acceso"),
+        excludeKeywords = listOf("usb", "bluetooth", "ethernet", "automaticamente", "automatically"),
+        tryQuickSettingsFirst = true,
+        fallbackIntent = fallback,
+        allowSingleSwitchMatch = true,
+      ),
+    )
+    if (!started) {
+      safeStartActivity(context, fallback)
     }
   }
 
   private fun handleDndToggle(context: Context) {
-    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-    if (nm.isNotificationPolicyAccessGranted) {
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    if (nm != null && nm.isNotificationPolicyAccessGranted) {
       try {
         val currentlyOn = isControlActive(context, ID_DND)
         nm.setInterruptionFilter(
@@ -598,12 +736,21 @@ object WidgetControlCatalog {
         // Fall through
       }
     }
-    Toast.makeText(
-      context,
-      "Permite acceso a 'No molestar' para activarlo en 1 toque",
-      Toast.LENGTH_LONG,
-    ).show()
-    safeStartActivity(context, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+
+    val fallback = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_DND,
+        displayName = "No molestar",
+        initialState = isControlActive(context, ID_DND),
+        keywords = listOf("no molestar", "do not disturb"),
+        tryQuickSettingsFirst = true,
+        fallbackIntent = null,
+      ),
+    )
+    if (!started) {
+      safeStartActivity(context, fallback)
+    }
   }
 
   private fun handleAutoBrightness(context: Context) {
@@ -638,25 +785,45 @@ object WidgetControlCatalog {
         // Fall through
       }
     }
-    Toast.makeText(
-      context,
-      "Permite 'Modificar ajustes del sistema' para cambiar brillo en 1 toque",
-      Toast.LENGTH_LONG,
-    ).show()
-    val intent = Intent(
-      Settings.ACTION_MANAGE_WRITE_SETTINGS,
-      Uri.parse("package:${context.packageName}"),
+
+    val fallback = Intent(Settings.ACTION_DISPLAY_SETTINGS)
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_AUTO_BRIGHTNESS,
+        displayName = "Brillo automático",
+        initialState = isControlActive(context, ID_AUTO_BRIGHTNESS),
+        keywords = listOf("brillo adaptable", "brillo automatico", "adaptive brightness", "auto brightness"),
+        tryQuickSettingsFirst = false,
+        fallbackIntent = fallback,
+      ),
     )
-    if (!safeStartActivity(context, intent)) {
-      safeStartActivity(context, Intent(Settings.ACTION_DISPLAY_SETTINGS))
+    if (!started) {
+      safeStartActivity(context, fallback)
     }
   }
 
   private fun handleNfc(context: Context) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      if (safeStartActivity(context, Intent(Settings.Panel.ACTION_NFC))) return
+    val fallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      resolveFirstIntent(context, Intent(Settings.Panel.ACTION_NFC), Intent(Settings.ACTION_NFC_SETTINGS))
+    } else {
+      Intent(Settings.ACTION_NFC_SETTINGS)
     }
-    safeStartActivity(context, Intent(Settings.ACTION_NFC_SETTINGS))
+
+    val started = StatusBarScreenOffService.runAutoToggle(
+      AutoToggleSpec(
+        controlId = ID_NFC,
+        displayName = "NFC",
+        initialState = isControlActive(context, ID_NFC),
+        keywords = listOf("usar nfc", "nfc", "use nfc"),
+        excludeKeywords = listOf("requerir", "require", "desbloquear", "unlock"),
+        tryQuickSettingsFirst = false,
+        fallbackIntent = fallback,
+        allowSingleSwitchMatch = true,
+      ),
+    )
+    if (!started) {
+      safeStartActivity(context, fallback)
+    }
   }
 
   private fun safeStartActivity(context: Context, intent: Intent): Boolean {

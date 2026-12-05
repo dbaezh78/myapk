@@ -61,6 +61,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private var pendingLockRunnable: Runnable? = null
+  private var autoToggleEngine: AutoToggleEngine? = null
 
   // Periodic overlay watchdog while screen is interactive
   private val watchdogRunnable = object : Runnable {
@@ -150,6 +151,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     super.onServiceConnected()
     instance = this
     isRunning = true
+    autoToggleEngine = AutoToggleEngine(this)
 
     powerManager = getSystemService(POWER_SERVICE) as? PowerManager
     sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
@@ -308,6 +310,13 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
     val ev = event ?: return
+    if (autoToggleEngine?.isBusy() == true &&
+      (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+        ev.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+        ev.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
+    ) {
+      autoToggleEngine?.onWindowUpdated()
+    }
     when (ev.eventType) {
       AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
         lastScrollEventTime = SystemClock.uptimeMillis()
@@ -439,6 +448,8 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   }
 
   override fun onDestroy() {
+    autoToggleEngine?.cancel()
+    autoToggleEngine = null
     cancelPendingLock()
     stopOverlayWatchdog()
     try {
@@ -696,6 +707,11 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
 
   // Fast, pure in-memory touch handler — never blocks InputDispatcher with Binder IPC
   private fun handleDesktopTouch() {
+    if (autoToggleEngine?.isBusy() == true) {
+      lastOutsideTapTime = 0L
+      cancelPendingLock()
+      return
+    }
     if (!AppPreferences.isTurnOffEnabled(this)) return
     if (AppPreferences.getTouchZone(this) != AppPreferences.ZONE_ANYWHERE) return
     if (!isOnHomeScreen || isKeyboardOpen) {
@@ -940,6 +956,13 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     fun openQuickSettingsNow(): Boolean {
       val service = instance ?: return false
       return service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+    }
+
+    fun runAutoToggle(spec: AutoToggleSpec): Boolean {
+      val service = instance ?: return false
+      val engine = service.autoToggleEngine ?: return false
+      service.mainHandler.post { engine.start(spec) }
+      return true
     }
 
     /**
