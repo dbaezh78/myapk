@@ -5,6 +5,8 @@ import android.app.Activity
 import android.app.DownloadManager
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -40,6 +42,11 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
 
+  private lateinit var tabConfigButton: Button
+  private lateinit var tabLogButton: Button
+  private lateinit var configTabView: ScrollView
+  private lateinit var logTabView: LinearLayout
+
   private lateinit var statusDotView: View
   private lateinit var statusTitleText: TextView
   private lateinit var statusDetailText: TextView
@@ -52,6 +59,12 @@ class MainActivity : Activity() {
   private lateinit var testDoubleTapBox: LinearLayout
   private val widgetCheckBoxes = mutableMapOf<String, CheckBox>()
   private var isUpdatingWidgetCheckBoxes = false
+
+  // Log tab views
+  private lateinit var diagSummaryText: TextView
+  private lateinit var logContentText: TextView
+  private lateinit var logScrollView: ScrollView
+  private var currentTab: Int = TAB_CONFIG
 
   private val zoneOptions = arrayOf(
     "En el escritorio y barra superior",
@@ -66,28 +79,108 @@ class MainActivity : Activity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    setContentView(buildContentView())
+    DebugLogger.init(this)
+    setContentView(buildRootView())
 
     StatusBarScreenOffService.onStateChanged = {
-      runOnUiThread { refreshUiState() }
+      runOnUiThread {
+        refreshUiState()
+        if (currentTab == TAB_LOG) refreshLogView(scrollToBottom = false)
+      }
     }
 
-    // Prompt once on open if battery optimization is still active
+    DebugLogger.onLogUpdated = {
+      runOnUiThread {
+        if (currentTab == TAB_LOG) refreshLogView(scrollToBottom = false)
+      }
+    }
+
+    selectTab(TAB_CONFIG)
     requestIgnoreBatteryOptimizationsIfNeeded()
   }
 
   override fun onResume() {
     super.onResume()
+    DebugLogger.recordProcessExitHistory(this)
     StatusBarScreenOffService.reloadConfiguration()
     QuickControlsWidgetProvider.updateAllWidgets(this)
     refreshUiState()
+    if (currentTab == TAB_LOG) {
+      refreshLogView(scrollToBottom = true)
+    }
   }
 
   override fun onDestroy() {
-    if (StatusBarScreenOffService.onStateChanged != null) {
-      StatusBarScreenOffService.onStateChanged = null
-    }
+    StatusBarScreenOffService.onStateChanged = null
+    DebugLogger.onLogUpdated = null
     super.onDestroy()
+  }
+
+  private fun selectTab(tab: Int) {
+    currentTab = tab
+    val isConfig = tab == TAB_CONFIG
+
+    configTabView.visibility = if (isConfig) View.VISIBLE else View.GONE
+    logTabView.visibility = if (isConfig) View.GONE else View.VISIBLE
+
+    tabConfigButton.background = roundedRect(
+      if (isConfig) Color.parseColor("#1A73E8") else Color.parseColor("#E8EDF5"),
+      dp(10).toFloat(),
+    )
+    tabConfigButton.setTextColor(if (isConfig) Color.WHITE else Color.parseColor("#3C4043"))
+
+    tabLogButton.background = roundedRect(
+      if (!isConfig) Color.parseColor("#1A73E8") else Color.parseColor("#E8EDF5"),
+      dp(10).toFloat(),
+    )
+    tabLogButton.setTextColor(if (!isConfig) Color.WHITE else Color.parseColor("#3C4043"))
+
+    if (!isConfig) {
+      DebugLogger.recordProcessExitHistory(this)
+      refreshLogView(scrollToBottom = true)
+    }
+  }
+
+  private fun refreshLogView(scrollToBottom: Boolean) {
+    diagSummaryText.text = DebugLogger.buildDiagnosticHeader(this).trimEnd()
+    logContentText.text = DebugLogger.readAllLogs(this)
+    if (scrollToBottom) {
+      logScrollView.post {
+        logScrollView.fullScroll(View.FOCUS_DOWN)
+      }
+    }
+  }
+
+  private fun buildFullExportText(): String {
+    return buildString {
+      append(DebugLogger.buildDiagnosticHeader(this@MainActivity))
+      appendLine()
+      append(DebugLogger.readAllLogs(this@MainActivity))
+    }
+  }
+
+  private fun copyLogsToClipboard() {
+    try {
+      val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+      val clip = ClipData.newPlainText("DoubleTouch Log", buildFullExportText())
+      cm.setPrimaryClip(clip)
+      Toast.makeText(this, "Log copiado al portapapeles ✓", Toast.LENGTH_SHORT).show()
+    } catch (e: Exception) {
+      Toast.makeText(this, "No se pudo copiar: ${e.message}", Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  private fun shareLogs() {
+    try {
+      val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "Registro Double Touch (v2.3)")
+        putExtra(Intent.EXTRA_TEXT, buildFullExportText())
+      }
+      startActivity(Intent.createChooser(shareIntent, "Enviar registro (Log)"))
+    } catch (e: Exception) {
+      Toast.makeText(this, "No se pudo compartir: ${e.message}", Toast.LENGTH_SHORT).show()
+    }
   }
 
   private fun isIgnoringBatteryOptimizations(): Boolean {
@@ -130,14 +223,14 @@ class MainActivity : Activity() {
 
     when {
       connected -> {
-        statusTitleText.text = "Servicio Activo (v2.2)"
+        statusTitleText.text = "Servicio Activo (v2.3)"
         statusDetailText.text = "ACTIVO — $selectedAction • $selectedZone"
         actionButton.text = "Abrir Ajustes de Accesibilidad"
         testDoubleTapBox.visibility = View.VISIBLE
       }
       enabledInSettings -> {
         statusTitleText.text = "Servicio Pausado por Android"
-        statusDetailText.text = "Toca «Reiniciar Doble Touch» para reactivarlo al instante"
+        statusDetailText.text = "Toca «Reiniciar Doble Touch» o revisa la pestaña «Registro (Log)»"
         actionButton.text = "Abrir Ajustes de Accesibilidad"
         testDoubleTapBox.visibility = View.GONE
       }
@@ -211,27 +304,172 @@ class MainActivity : Activity() {
     }
   }
 
-  @SuppressLint("ClickableViewAccessibility", "BatteryLife")
-  private fun buildContentView(): View {
-    val rootScroll = ScrollView(this).apply {
+  private fun buildRootView(): View {
+    val root = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
       setBackgroundColor(Color.parseColor("#F5F7FA"))
+    }
+
+    // Header + Tab Bar
+    val topBar = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setBackgroundColor(Color.WHITE)
+      setPadding(dp(16), dp(34), dp(16), dp(12))
+      elevation = dp(2).toFloat()
+    }
+
+    val headerText = TextView(this).apply {
+      text = getString(R.string.app_name)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+      setTypeface(typeface, Typeface.BOLD)
+      setTextColor(Color.parseColor("#1A1C1E"))
+      gravity = Gravity.CENTER
+      setPadding(0, dp(4), 0, dp(12))
+    }
+    topBar.addView(headerText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+    val tabRow = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+    }
+
+    tabConfigButton = Button(this).apply {
+      isAllCaps = false
+      text = "Configuración"
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+      setTypeface(typeface, Typeface.BOLD)
+      setPadding(dp(10), dp(10), dp(10), dp(10))
+      setOnClickListener { selectTab(TAB_CONFIG) }
+    }
+    val tabParamsLeft = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+      marginEnd = dp(6)
+    }
+    tabRow.addView(tabConfigButton, tabParamsLeft)
+
+    tabLogButton = Button(this).apply {
+      isAllCaps = false
+      text = "Registro (Log)"
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+      setTypeface(typeface, Typeface.BOLD)
+      setPadding(dp(10), dp(10), dp(10), dp(10))
+      setOnClickListener { selectTab(TAB_LOG) }
+    }
+    val tabParamsRight = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+      marginStart = dp(6)
+    }
+    tabRow.addView(tabLogButton, tabParamsRight)
+
+    topBar.addView(tabRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    root.addView(topBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+    // Tab 1: Config
+    configTabView = buildConfigTabView()
+    root.addView(configTabView, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+    // Tab 2: Log
+    logTabView = buildLogTabView()
+    logTabView.visibility = View.GONE
+    root.addView(logTabView, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+    return root
+  }
+
+  private fun buildLogTabView(): LinearLayout {
+    val tab = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(14), dp(12), dp(14), dp(14))
+    }
+
+    // Live diagnostic card
+    diagSummaryText = TextView(this).apply {
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+      typeface = Typeface.MONOSPACE
+      setTextColor(Color.parseColor("#1A1C1E"))
+      setPadding(dp(12), dp(10), dp(12), dp(10))
+      setTextIsSelectable(true)
+      background = roundedRect(Color.WHITE, dp(12).toFloat(), Color.parseColor("#D6DCE6"), dp(1))
+    }
+    val diagParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+      bottomMargin = dp(10)
+    }
+    tab.addView(diagSummaryText, diagParams)
+
+    // Action Buttons Row (Copiar, Compartir, Actualizar, Limpiar)
+    val actionsRow = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+    }
+
+    val copyBtn = buildSmallActionBtn("Copiar Log", "#1A73E8") { copyLogsToClipboard() }
+    val shareBtn = buildSmallActionBtn("Compartir", "#0F9D58") { shareLogs() }
+    val refreshBtn = buildSmallActionBtn("Actualizar", "#455A64") {
+      DebugLogger.recordProcessExitHistory(this)
+      refreshLogView(scrollToBottom = true)
+      Toast.makeText(this, "Registro actualizado", Toast.LENGTH_SHORT).show()
+    }
+    val clearBtn = buildSmallActionBtn("Limpiar", "#C62828") {
+      DebugLogger.clearLogs(this)
+      refreshLogView(scrollToBottom = true)
+    }
+
+    val btnP1 = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.15f).apply { marginEnd = dp(4) }
+    val btnP2 = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.1f).apply { marginEnd = dp(4) }
+    val btnP3 = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0f).apply { marginEnd = dp(4) }
+    val btnP4 = LinearLayout.LayoutParams(0, WRAP_CONTENT, 0.9f)
+
+    actionsRow.addView(copyBtn, btnP1)
+    actionsRow.addView(shareBtn, btnP2)
+    actionsRow.addView(refreshBtn, btnP3)
+    actionsRow.addView(clearBtn, btnP4)
+
+    val actionsParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+      bottomMargin = dp(10)
+    }
+    tab.addView(actionsRow, actionsParams)
+
+    // Dark monospace scrollable log console
+    logScrollView = ScrollView(this).apply {
+      background = roundedRect(Color.parseColor("#11151D"), dp(12).toFloat(), Color.parseColor("#2A3241"), dp(1))
+      setPadding(dp(10), dp(10), dp(10), dp(10))
+      isFillViewport = true
+    }
+
+    logContentText = TextView(this).apply {
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+      typeface = Typeface.MONOSPACE
+      setTextColor(Color.parseColor("#E6EDF3"))
+      setTextIsSelectable(true)
+      setLineSpacing(dp(2).toFloat(), 1f)
+    }
+    logScrollView.addView(logContentText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    tab.addView(logScrollView, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+    return tab
+  }
+
+  private fun buildSmallActionBtn(label: String, colorHex: String, onClick: () -> Unit): Button {
+    return Button(this).apply {
+      isAllCaps = false
+      text = label
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+      setTypeface(typeface, Typeface.BOLD)
+      setTextColor(Color.WHITE)
+      background = roundedRect(Color.parseColor(colorHex), dp(9).toFloat())
+      setPadding(dp(4), dp(10), dp(4), dp(10))
+      minHeight = 0
+      minimumHeight = 0
+      setOnClickListener { onClick() }
+    }
+  }
+
+  @SuppressLint("ClickableViewAccessibility", "BatteryLife")
+  private fun buildConfigTabView(): ScrollView {
+    val rootScroll = ScrollView(this).apply {
       isFillViewport = true
     }
 
     val container = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(dp(20), dp(36), dp(20), dp(28))
+      setPadding(dp(18), dp(16), dp(18), dp(28))
     }
-
-    val headerText = TextView(this).apply {
-      text = getString(R.string.app_name)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-      setTypeface(typeface, Typeface.BOLD)
-      setTextColor(Color.parseColor("#1A1C1E"))
-      gravity = Gravity.CENTER
-      setPadding(0, dp(8), 0, dp(20))
-    }
-    container.addView(headerText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
     // Status Card
     val statusCard = LinearLayout(this).apply {
@@ -271,7 +509,7 @@ class MainActivity : Activity() {
     }
     container.addView(statusCard, cardParams)
 
-    // Restart Double Touch Button (works right here and also available on the Widget)
+    // Restart Double Touch Button
     restartButton = Button(this).apply {
       isAllCaps = false
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
@@ -290,7 +528,7 @@ class MainActivity : Activity() {
     }
     container.addView(restartButton, restartParams)
 
-    // Battery Optimization Exemption Button (only visible if not yet exempted)
+    // Battery Optimization Exemption Button
     batteryButton = Button(this).apply {
       isAllCaps = false
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
@@ -489,7 +727,7 @@ class MainActivity : Activity() {
     }
     container.addView(settingsCard, settingsCardParams)
 
-    // Double-Tap Test Box (shown when active)
+    // Double-Tap Test Box
     val gestureDetector = GestureDetector(
       this,
       object : GestureDetector.SimpleOnGestureListener() {
@@ -576,37 +814,6 @@ class MainActivity : Activity() {
       bottomMargin = dp(16)
     }
     container.addView(updateButton, updateParams)
-
-    // Instructions Card
-    val instructionsCard = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      setPadding(dp(16), dp(16), dp(16), dp(16))
-      background = roundedRect(Color.WHITE, dp(14).toFloat(), Color.parseColor("#E0E4EB"), dp(1))
-
-      val title = TextView(this@MainActivity).apply {
-        text = "Estabilidad y Widgets (v2.1):"
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        setTypeface(typeface, Typeface.BOLD)
-        setTextColor(Color.parseColor("#1A1C1E"))
-        setPadding(0, 0, 0, dp(8))
-      }
-      val step1 = TextView(this@MainActivity).apply {
-        text = "• Reinicio rápido: Si alguna vez deja de responder el doble toque, toca «Reiniciar» en el widget o aquí en la app para reactivarlo en 1 segundo."
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        setTextColor(Color.parseColor("#3C4043"))
-        setPadding(0, 0, 0, dp(6))
-      }
-      val step2 = TextView(this@MainActivity).apply {
-        text = "• Auto-reparación cada 60s y al desbloquear: El servicio verifica automáticamente las capas táctiles sin bloquear los toques."
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        setTextColor(Color.parseColor("#3C4043"))
-      }
-
-      addView(title)
-      addView(step1)
-      addView(step2)
-    }
-    container.addView(instructionsCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
     rootScroll.addView(container, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     return rootScroll
@@ -752,6 +959,8 @@ class MainActivity : Activity() {
   }
 
   companion object {
+    private const val TAB_CONFIG = 0
+    private const val TAB_LOG = 1
     private const val UPDATE_URL = "http://dbaezh78.github.io/myapk/dTouchoff.apk"
   }
 }

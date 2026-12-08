@@ -59,6 +59,7 @@ class AutoToggleEngine(private val service: AccessibilityService) {
 
   fun start(spec: AutoToggleSpec) {
     cancel()
+    DebugLogger.log("AUTO_TGL", "Inicio control=${spec.controlId} qsFirst=${spec.tryQuickSettingsFirst} init=${spec.initialState}")
     val startPhase = if (spec.tryQuickSettingsFirst) {
       Phase.QUICK_SETTINGS
     } else {
@@ -251,6 +252,7 @@ class AutoToggleEngine(private val service: AccessibilityService) {
     handler.postDelayed({ QuickControlsWidgetProvider.updateAllWidgets(appCtx) }, 1200L)
 
     if (finished != null && showStatusToast) {
+      DebugLogger.log("AUTO_TGL", "Fin OK control=${finished.spec.controlId} clicked=${finished.switchClicked || finished.qsTileClicked}")
       val spec = finished.spec
       handler.postDelayed({
         val nowActive = WidgetControlCatalog.isControlActive(appCtx, spec.controlId)
