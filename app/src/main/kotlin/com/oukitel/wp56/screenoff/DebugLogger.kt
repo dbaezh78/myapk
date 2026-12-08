@@ -97,6 +97,26 @@ object DebugLogger {
     }
   }
 
+  fun readRecentLogs(context: Context, maxLines: Int = 120): String {
+    synchronized(lock) {
+      return try {
+        val file = File(context.filesDir, LOG_FILE_NAME)
+        if (!file.exists()) {
+          "(Sin eventos registrados todavia)"
+        } else {
+          val lines = file.readLines()
+          if (lines.isEmpty()) {
+            "(Sin eventos registrados todavia)"
+          } else {
+            lines.takeLast(maxLines).joinToString("\n")
+          }
+        }
+      } catch (e: Exception) {
+        "Error leyendo log: ${e.message}"
+      }
+    }
+  }
+
   fun clearLogs(context: Context) {
     synchronized(lock) {
       try {
@@ -132,7 +152,7 @@ object DebugLogger {
     val snap = StatusBarScreenOffService.getDiagnosticSnapshot()
 
     return buildString {
-      appendLine("=== DIAGNOSTICO DOUBLE TOUCH (v2.4) ===")
+      appendLine("=== DIAGNOSTICO DOUBLE TOUCH (v2.5) ===")
       appendLine("Dispositivo: ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
       appendLine("PID actual: ${Process.myPid()} | Bateria sin restriccion: ${if (ignoringBat) "SI" else "NO"}")
       appendLine("Servicio conectado: ${if (connected) "SI" else "NO"} | Activo en Ajustes: ${if (enabledSettings) "SI" else "NO"}")

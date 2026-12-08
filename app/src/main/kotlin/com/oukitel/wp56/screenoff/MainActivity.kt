@@ -103,7 +103,7 @@ class MainActivity : Activity() {
   override fun onResume() {
     super.onResume()
     DebugLogger.recordProcessExitHistory(this)
-    StatusBarScreenOffService.reloadConfiguration()
+    StatusBarScreenOffService.ensureHealthyIfNeeded()
     QuickControlsWidgetProvider.updateAllWidgets(this)
     refreshUiState()
     if (currentTab == TAB_LOG) {
@@ -156,7 +156,7 @@ class MainActivity : Activity() {
     return buildString {
       append(DebugLogger.buildDiagnosticHeader(this@MainActivity))
       appendLine()
-      append(DebugLogger.readAllLogs(this@MainActivity))
+      append(DebugLogger.readRecentLogs(this@MainActivity, maxLines = 100))
     }
   }
 
@@ -224,7 +224,7 @@ class MainActivity : Activity() {
 
     when {
       connected -> {
-        statusTitleText.text = "Servicio Activo (v2.4)"
+        statusTitleText.text = "Servicio Activo (v2.5)"
         statusDetailText.text = "ACTIVO — $selectedAction • $selectedZone"
         actionButton.text = "Abrir Ajustes de Accesibilidad"
         testDoubleTapBox.visibility = View.VISIBLE

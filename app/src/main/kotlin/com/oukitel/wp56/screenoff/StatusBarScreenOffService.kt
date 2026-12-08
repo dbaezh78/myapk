@@ -56,12 +56,11 @@ data class DiagnosticSnapshot(
 
 class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
 
-  private var windowManager: WindowManager? = null
   private var statusBarOverlayView: View? = null
   private var statusBarLayoutParams: WindowManager.LayoutParams? = null
   private var outsideTouchOverlayView: View? = null
   private var outsideTouchLayoutParams: WindowManager.LayoutParams? = null
-  private var removingOverlaysIntentionally: Boolean = false
+  private var tokenInvalidated: Boolean = false
 
   private var lastOutsideTapTime: Long = 0L
   private var lastIgnoredTapTime: Long = 0L
@@ -77,14 +76,15 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   // Periodic overlay watchdog while screen is interactive
   private val watchdogRunnable = object : Runnable {
     override fun run() {
-      if (isRunning && isScreenInteractive) {
+      if (isRunning && isScreenInteractive && !tokenInvalidated) {
         val sbOk = statusBarOverlayView?.isAttachedToWindow == true
-        val needOutside = AppPreferences.getTouchZone(this@StatusBarScreenOffService) == AppPreferences.ZONE_ANYWHERE
+        val needOutside =
+          AppPreferences.getTouchZone(this@StatusBarScreenOffService) == AppPreferences.ZONE_ANYWHERE
         val outOk = !needOutside || (outsideTouchOverlayView?.isAttachedToWindow == true)
         if (!sbOk || !outOk) {
           DebugLogger.log("WATCHDOG", "Overlay desprendido! sbOk=$sbOk outOk=$outOk -> restaurando")
+          ensureOverlaysHealthy(forceRefresh = false)
         }
-        ensureOverlaysHealthy(forceRefresh = false)
         mainHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
       }
     }
@@ -156,11 +156,12 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
           isScreenInteractive = true
           isKeyboardOpen = false
           lastOutsideTapTime = 0L
-          ensureOverlaysHealthy(forceRefresh = true)
+          // Only re-add overlays if detached — never tear down healthy overlays unnecessarily
+          ensureOverlaysHealthy(forceRefresh = false)
           startOverlayWatchdog()
           mainHandler.postDelayed({ refreshHomeStateSafely() }, 250L)
           QuickControlsWidgetProvider.updateAllWidgets(applicationContext)
-          DebugLogger.log("SCREEN", "ACTION_USER_PRESENT (desbloqueado, overlays refrescados)")
+          DebugLogger.log("SCREEN", "ACTION_USER_PRESENT (desbloqueado)")
         }
       }
     }
@@ -175,6 +176,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   override fun onServiceConnected() {
     super.onServiceConnected()
     DebugLogger.init(this)
+    tokenInvalidated = false
     instance = this
     isRunning = true
     autoToggleEngine = AutoToggleEngine(this)
@@ -218,7 +220,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
       // Ignored
     }
 
-    applyConfiguration()
+    applyConfiguration(forceRefresh = true)
     if (isScreenInteractive) {
       startOverlayWatchdog()
     }
@@ -238,21 +240,10 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     }
   }
 
-  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    DebugLogger.log("SVC_CMD", "onStartCommand action=${intent?.action} flags=$flags")
-    startPersistentForeground()
-    if (intent?.action == ACTION_RESTART_INTERNAL) {
-      performInternalRestart()
-    } else {
-      ensureOverlaysHealthy(forceRefresh = false)
-    }
-    return START_STICKY
-  }
-
   override fun onTaskRemoved(rootIntent: Intent?) {
     super.onTaskRemoved(rootIntent)
     DebugLogger.log("SVC_TASK", "onTaskRemoved (usuario cerro tarea reciente)")
-    ensureOverlaysHealthy(forceRefresh = true)
+    ensureOverlaysHealthy(forceRefresh = false)
   }
 
   override fun onUnbind(intent: Intent?): Boolean {
@@ -262,7 +253,17 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
       "SVC_UNBIND",
       "ATENCION: Android desenlazo (onUnbind) Accesibilidad! enAjustes=$stillInSettings accesoDirecto=$shortcutOn",
     )
-    return super.onUnbind(intent)
+    // CRITICAL: Clean up foreground mode & stopSelf so Android NEVER keeps a zombie
+    // started instance with an invalidated (null) window token!
+    tokenInvalidated = true
+    cleanupServiceState()
+    try {
+      stopForeground(STOP_FOREGROUND_REMOVE)
+    } catch (_: Exception) {
+      // Ignored
+    }
+    stopSelf()
+    return false
   }
 
   private fun startOverlayWatchdog() {
@@ -275,6 +276,10 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   }
 
   private fun performInternalRestart() {
+    if (tokenInvalidated) {
+      DebugLogger.log("RESTART", "Token de accesibilidad invalidado; se requiere reactivar en Ajustes")
+      return
+    }
     DebugLogger.log("RESTART", "Ejecutando reinicio interno de overlays y estado")
     cancelPendingLock()
     lastOutsideTapTime = 0L
@@ -283,12 +288,12 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     isKeyboardOpen = false
     isScreenInteractive = powerManager?.isInteractive ?: true
 
-    startPersistentForeground()
     refreshHomeLauncherPackages(this)
     removeStatusBarOverlay()
     removeOutsideTouchOverlay()
 
     mainHandler.post {
+      if (tokenInvalidated || !isRunning) return@post
       setupStatusBarOverlay()
       if (AppPreferences.getTouchZone(this) == AppPreferences.ZONE_ANYWHERE) {
         setupOutsideTouchOverlay()
@@ -423,10 +428,18 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
           return
         }
 
-        // Ignore Google Search Bar / Discover overlay firing on launcher3 home screen
+        // Google Search widget / Discover overlay on Oukitel WP56 launcher3 fires ~100-400ms
+        // after EVERY screen-on or return to desktop. Do NOT let it clear isOnHomeScreen
+        // when launcher3 is visible behind it!
         if (pkg == "com.google.android.googlequicksearchbox") {
-          mainHandler.postDelayed({ refreshHomeStateSafely() }, 120L)
-          return
+          if (isLauncherVisibleInWindows() && !isKeyboardOpen) {
+            isOnHomeScreen = true
+            return
+          }
+          val isExplicitActivity = cls.contains("Activity", ignoreCase = true)
+          if (!isExplicitActivity && isOnHomeScreen) {
+            return
+          }
         }
 
         val prevOnHome = isOnHomeScreen
@@ -442,14 +455,46 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     }
   }
 
+  private fun isLauncherVisibleInWindows(): Boolean {
+    return try {
+      val winList = windows ?: return false
+      winList.any { win ->
+        if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@any false
+        val pkg = win.root?.packageName?.toString() ?: return@any false
+        isLauncherPackage(pkg)
+      }
+    } catch (_: Exception) {
+      false
+    }
+  }
+
   private fun refreshHomeStateSafely() {
     try {
-      val rootNode = rootInActiveWindow
-      if (rootNode != null) {
-        val pkg = rootNode.packageName?.toString()
-        if (!pkg.isNullOrEmpty() && pkg != packageName && pkg != "com.android.systemui" && pkg != "android") {
-          isOnHomeScreen = isLauncherPackage(pkg)
-          lastWindowPackage = pkg
+      val winList = windows
+      if (!winList.isNullOrEmpty()) {
+        val appWindows = winList.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val activeWin = appWindows.firstOrNull { it.isFocused }
+          ?: appWindows.firstOrNull { it.isActive }
+          ?: appWindows.firstOrNull()
+        val activePkg = activeWin?.root?.packageName?.toString()
+
+        if (!activePkg.isNullOrEmpty() &&
+          activePkg != packageName &&
+          activePkg != "com.android.systemui" &&
+          activePkg != "android"
+        ) {
+          if (activePkg == "com.google.android.googlequicksearchbox" &&
+            !isKeyboardOpen &&
+            appWindows.any { w ->
+              val p = w.root?.packageName?.toString()
+              p != null && isLauncherPackage(p)
+            }
+          ) {
+            isOnHomeScreen = true
+            return
+          }
+          isOnHomeScreen = isLauncherPackage(activePkg)
+          lastWindowPackage = activePkg
           return
         }
       }
@@ -458,13 +503,15 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     }
 
     try {
-      val winList = windows
-      if (!winList.isNullOrEmpty()) {
-        val appWin = winList.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
-          ?: winList.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
-          ?: winList.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-        val pkg = appWin?.root?.packageName?.toString()
-        if (!pkg.isNullOrEmpty() && pkg != packageName && pkg != "com.android.systemui" && pkg != "android") {
+      val rootNode = rootInActiveWindow
+      if (rootNode != null) {
+        val pkg = rootNode.packageName?.toString()
+        if (!pkg.isNullOrEmpty() &&
+          pkg != packageName &&
+          pkg != "com.android.systemui" &&
+          pkg != "android" &&
+          pkg != "com.google.android.googlequicksearchbox"
+        ) {
           isOnHomeScreen = isLauncherPackage(pkg)
           lastWindowPackage = pkg
         }
@@ -505,8 +552,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     ensureOverlaysHealthy(forceRefresh = false)
   }
 
-  override fun onDestroy() {
-    DebugLogger.log("SVC_DESTROY", "ATENCION: onDestroy() llamado! El servicio fue destruido.")
+  private fun cleanupServiceState() {
     autoToggleEngine?.cancel()
     autoToggleEngine = null
     cancelPendingLock()
@@ -535,6 +581,11 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     isRunning = false
     onStateChanged?.invoke(false)
     QuickControlsWidgetProvider.updateAllWidgets(applicationContext)
+  }
+
+  override fun onDestroy() {
+    DebugLogger.log("SVC_DESTROY", "onDestroy() llamado.")
+    cleanupServiceState()
     super.onDestroy()
   }
 
@@ -569,13 +620,15 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     return false
   }
 
-  private fun applyConfiguration() {
+  private fun applyConfiguration(forceRefresh: Boolean) {
     refreshHomeLauncherPackages(this)
-    ensureOverlaysHealthy(forceRefresh = true)
+    ensureOverlaysHealthy(forceRefresh = forceRefresh)
     updateScreenOffWakeMonitor()
   }
 
   private fun ensureOverlaysHealthy(forceRefresh: Boolean) {
+    if (tokenInvalidated || !isRunning) return
+
     val sbView = statusBarOverlayView
     if (forceRefresh || sbView == null || !sbView.isAttachedToWindow) {
       removeStatusBarOverlay()
@@ -605,14 +658,15 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     }
   }
 
+  private fun freshWindowManager(): WindowManager {
+    return getSystemService(WINDOW_SERVICE) as WindowManager
+  }
+
   @SuppressLint("ClickableViewAccessibility")
   private fun setupStatusBarOverlay() {
-    if (statusBarOverlayView != null) return
+    if (statusBarOverlayView != null || tokenInvalidated) return
 
-    val wm = (windowManager ?: (getSystemService(WINDOW_SERVICE) as WindowManager)).also {
-      windowManager = it
-    }
-
+    val wm = freshWindowManager()
     val swipeThresholdPx = dpToPx(24f)
     var touchDownRawX = 0f
     var touchDownRawY = 0f
@@ -707,6 +761,10 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
       wm.addView(overlay, params)
       statusBarOverlayView = overlay
       statusBarLayoutParams = params
+    } catch (e: WindowManager.BadTokenException) {
+      tokenInvalidated = true
+      DebugLogger.log("OVL_ERR", "BadTokenException BARRA (token invalidado): ${e.message}")
+      onStateChanged?.invoke(false)
     } catch (e: Exception) {
       DebugLogger.log("OVL_ERR", "Error agregando overlay BARRA: ${e.javaClass.simpleName}: ${e.message}")
     }
@@ -714,12 +772,9 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
 
   @SuppressLint("ClickableViewAccessibility")
   private fun setupOutsideTouchOverlay() {
-    if (outsideTouchOverlayView != null) return
+    if (outsideTouchOverlayView != null || tokenInvalidated) return
 
-    val wm = (windowManager ?: (getSystemService(WINDOW_SERVICE) as WindowManager)).also {
-      windowManager = it
-    }
-
+    val wm = freshWindowManager()
     val watcherView = View(this).apply {
       setBackgroundColor(Color.TRANSPARENT)
       addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -760,6 +815,10 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
       wm.addView(watcherView, params)
       outsideTouchOverlayView = watcherView
       outsideTouchLayoutParams = params
+    } catch (e: WindowManager.BadTokenException) {
+      tokenInvalidated = true
+      DebugLogger.log("OVL_ERR", "BadTokenException ESCRITORIO (token invalidado): ${e.message}")
+      onStateChanged?.invoke(false)
     } catch (e: Exception) {
       DebugLogger.log("OVL_ERR", "Error agregando overlay ESCRITORIO: ${e.javaClass.simpleName}: ${e.message}")
     }
@@ -800,7 +859,6 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     val now = SystemClock.uptimeMillis()
 
     if (!isOnHomeScreen || isKeyboardOpen) {
-      // Log only if the user actually did a rapid double tap while blocked, rate-limited to every 4s
       val ignDelta = now - lastIgnoredTapTime
       if (ignDelta in 65L..400L) {
         DebugLogger.log(
@@ -832,24 +890,22 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   }
 
   private fun updateStatusBarOverlayHeight() {
-    val wm = windowManager ?: return
     val view = statusBarOverlayView ?: return
     val params = statusBarLayoutParams ?: return
     params.height = getTouchZoneHeightPx()
     try {
-      wm.updateViewLayout(view, params)
+      freshWindowManager().updateViewLayout(view, params)
     } catch (_: Exception) {
       // Ignored
     }
   }
 
   private fun removeStatusBarOverlay() {
-    val wm = windowManager
     val view = statusBarOverlayView
-    if (wm != null && view != null) {
+    if (view != null) {
       view.tag = TAG_INTENTIONAL_REMOVE
       try {
-        wm.removeView(view)
+        freshWindowManager().removeView(view)
       } catch (_: Exception) {
         // Ignored
       }
@@ -859,12 +915,11 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   }
 
   private fun removeOutsideTouchOverlay() {
-    val wm = windowManager
     val view = outsideTouchOverlayView
-    if (wm != null && view != null) {
+    if (view != null) {
       view.tag = TAG_INTENTIONAL_REMOVE
       try {
-        wm.removeView(view)
+        freshWindowManager().removeView(view)
       } catch (_: Exception) {
         // Ignored
       }
@@ -1024,7 +1079,6 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   companion object {
     private const val NOTIFICATION_ID = 1001
     private const val WATCHDOG_INTERVAL_MS = 60_000L
-    private const val ACTION_RESTART_INTERNAL = "com.oukitel.wp56.screenoff.ACTION_RESTART_INTERNAL"
     private const val TAG_INTENTIONAL_REMOVE = "intentional_remove"
 
     @Volatile
@@ -1036,7 +1090,10 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
 
     var onStateChanged: ((Boolean) -> Unit)? = null
 
-    fun isConnectedNow(): Boolean = isRunning && instance != null
+    fun isConnectedNow(): Boolean {
+      val svc = instance ?: return false
+      return isRunning && !svc.tokenInvalidated
+    }
 
     fun getDiagnosticSnapshot(): DiagnosticSnapshot {
       val svc = instance
@@ -1061,8 +1118,12 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
       }
     }
 
+    fun ensureHealthyIfNeeded() {
+      instance?.applyConfiguration(forceRefresh = false)
+    }
+
     fun reloadConfiguration() {
-      instance?.applyConfiguration()
+      instance?.applyConfiguration(forceRefresh = true)
     }
 
     fun lockScreenNow(): Boolean {
@@ -1091,54 +1152,36 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     fun restartFromUserAction(context: Context, canOpenSettings: Boolean) {
       DebugLogger.init(context)
       val service = instance
+      val healthy = service != null && !service.tokenInvalidated
       DebugLogger.log(
         "RESTART_BTN",
-        "Usuario pulso Reiniciar: conectado=${service != null} accEnAjustes=${isServiceEnabled(context)}",
+        "Usuario pulso Reiniciar: conectado=$healthy accEnAjustes=${isServiceEnabled(context)}",
       )
-      if (service != null) {
+      if (healthy && service != null) {
         service.performInternalRestart()
         Toast.makeText(context, "Doble Touch reiniciado ✓", Toast.LENGTH_SHORT).show()
         return
       }
 
-      try {
-        val wakeIntent = Intent(context, StatusBarScreenOffService::class.java).apply {
-          action = ACTION_RESTART_INTERNAL
-        }
-        context.startService(wakeIntent)
-      } catch (e: Exception) {
-        DebugLogger.log("RESTART_ERR", "startService fallo: ${e.javaClass.simpleName}: ${e.message}")
-      }
-
-      val appCtx = context.applicationContext
-      Handler(Looper.getMainLooper()).postDelayed({
-        val reconnected = instance
-        if (reconnected != null) {
-          reconnected.performInternalRestart()
-          Toast.makeText(appCtx, "Doble Touch reiniciado ✓", Toast.LENGTH_SHORT).show()
-        } else {
-          DebugLogger.log(
-            "RESTART_FAIL",
-            "Servicio sigue desconectado tras intentar despertar (accEnAjustes=${isServiceEnabled(appCtx)})",
-          )
-          Toast.makeText(
-            appCtx,
-            "Android detuvo el servicio. Reactiva 'Apagar Pantalla Double Touch' en Accesibilidad.",
-            Toast.LENGTH_LONG,
-          ).show()
-          if (canOpenSettings) {
-            try {
-              val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-              }
-              appCtx.startActivity(settingsIntent)
-            } catch (_: Exception) {
-              // Ignored
-            }
+      // NEVER call startService() on AccessibilityService (that creates a zombie service
+      // with null window token and BadTokenException). Instead, open Accessibility Settings
+      // directly so Android cleanly binds a fresh AccessibilityService with a valid token.
+      Toast.makeText(
+        context,
+        "Reactiva 'Apagar Pantalla Double Touch' en Accesibilidad.",
+        Toast.LENGTH_LONG,
+      ).show()
+      if (canOpenSettings) {
+        try {
+          val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           }
+          context.startActivity(settingsIntent)
+        } catch (_: Exception) {
+          // Ignored
         }
-        QuickControlsWidgetProvider.updateAllWidgets(appCtx)
-      }, 350L)
+      }
+      QuickControlsWidgetProvider.updateAllWidgets(context.applicationContext)
     }
 
     fun detectLauncherPackages(context: Context): Set<String> {
@@ -1186,7 +1229,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     }
 
     fun isServiceEnabled(context: Context): Boolean {
-      if (isRunning && instance != null) return true
+      if (isConnectedNow()) return true
 
       val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
       val enabledServices =
