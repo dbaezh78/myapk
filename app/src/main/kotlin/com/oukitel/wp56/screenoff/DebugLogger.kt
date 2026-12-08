@@ -111,18 +111,32 @@ object DebugLogger {
     log("LOG", "Registro limpiado por el usuario")
   }
 
+  fun isAccessibilityShortcutEnabledForUs(context: Context): Boolean {
+    return try {
+      val cr = context.contentResolver
+      val pkg = context.packageName
+      val btnTargets = android.provider.Settings.Secure.getString(cr, "accessibility_button_targets").orEmpty()
+      val shortcutTargets = android.provider.Settings.Secure.getString(cr, "accessibility_shortcut_target_service").orEmpty()
+      btnTargets.contains(pkg) || shortcutTargets.contains(pkg)
+    } catch (_: Exception) {
+      false
+    }
+  }
+
   fun buildDiagnosticHeader(context: Context): String {
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     val ignoringBat = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
     val connected = StatusBarScreenOffService.isConnectedNow()
     val enabledSettings = StatusBarScreenOffService.isServiceEnabled(context)
+    val shortcutOn = isAccessibilityShortcutEnabledForUs(context)
     val snap = StatusBarScreenOffService.getDiagnosticSnapshot()
 
     return buildString {
-      appendLine("=== DIAGNOSTICO DOUBLE TOUCH (v2.3) ===")
+      appendLine("=== DIAGNOSTICO DOUBLE TOUCH (v2.4) ===")
       appendLine("Dispositivo: ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
       appendLine("PID actual: ${Process.myPid()} | Bateria sin restriccion: ${if (ignoringBat) "SI" else "NO"}")
       appendLine("Servicio conectado: ${if (connected) "SI" else "NO"} | Activo en Ajustes: ${if (enabledSettings) "SI" else "NO"}")
+      appendLine("Acceso directo (boton muñequito): ${if (shortcutOn) "ACTIVO (DESACTIVAR!)" else "NO"}")
       appendLine("Overlay barra: ${snap.statusBarAttached} | Overlay escritorio: ${snap.outsideAttached}")
       appendLine("En escritorio: ${snap.isOnHomeScreen} | Teclado abierto: ${snap.isKeyboardOpen} | Ultima app: ${snap.lastWindowPackage}")
       appendLine("Launchers detectados: ${snap.launchers}")

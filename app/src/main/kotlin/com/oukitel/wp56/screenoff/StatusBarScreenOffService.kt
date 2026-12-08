@@ -256,7 +256,12 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
   }
 
   override fun onUnbind(intent: Intent?): Boolean {
-    DebugLogger.log("SVC_UNBIND", "ATENCION: Android desenlazo (onUnbind) el servicio de Accesibilidad! intent=${intent?.action}")
+    val stillInSettings = isServiceEnabled(this)
+    val shortcutOn = DebugLogger.isAccessibilityShortcutEnabledForUs(this)
+    DebugLogger.log(
+      "SVC_UNBIND",
+      "ATENCION: Android desenlazo (onUnbind) Accesibilidad! enAjustes=$stillInSettings accesoDirecto=$shortcutOn",
+    )
     return super.onUnbind(intent)
   }
 
@@ -415,6 +420,12 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
           pkg == "com.google.android.permissioncontroller" ||
           cls.startsWith("android.widget.Toast")
         ) {
+          return
+        }
+
+        // Ignore Google Search Bar / Discover overlay firing on launcher3 home screen
+        if (pkg == "com.google.android.googlequicksearchbox") {
+          mainHandler.postDelayed({ refreshHomeStateSafely() }, 120L)
           return
         }
 
@@ -660,7 +671,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
       addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) {}
         override fun onViewDetachedFromWindow(v: View) {
-          if (!removingOverlaysIntentionally) {
+          if (v.tag != TAG_INTENTIONAL_REMOVE) {
             DebugLogger.log("OVL_WARN", "Overlay BARRA fue desprendido inesperadamente por el sistema!")
           }
         }
@@ -714,7 +725,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
       addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) {}
         override fun onViewDetachedFromWindow(v: View) {
-          if (!removingOverlaysIntentionally) {
+          if (v.tag != TAG_INTENTIONAL_REMOVE) {
             DebugLogger.log("OVL_WARN", "Overlay ESCRITORIO fue desprendido inesperadamente por el sistema!")
           }
         }
@@ -836,13 +847,11 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     val wm = windowManager
     val view = statusBarOverlayView
     if (wm != null && view != null) {
-      removingOverlaysIntentionally = true
+      view.tag = TAG_INTENTIONAL_REMOVE
       try {
         wm.removeView(view)
       } catch (_: Exception) {
         // Ignored
-      } finally {
-        removingOverlaysIntentionally = false
       }
     }
     statusBarOverlayView = null
@@ -853,13 +862,11 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     val wm = windowManager
     val view = outsideTouchOverlayView
     if (wm != null && view != null) {
-      removingOverlaysIntentionally = true
+      view.tag = TAG_INTENTIONAL_REMOVE
       try {
         wm.removeView(view)
       } catch (_: Exception) {
         // Ignored
-      } finally {
-        removingOverlaysIntentionally = false
       }
     }
     outsideTouchOverlayView = null
@@ -1018,6 +1025,7 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     private const val NOTIFICATION_ID = 1001
     private const val WATCHDOG_INTERVAL_MS = 60_000L
     private const val ACTION_RESTART_INTERNAL = "com.oukitel.wp56.screenoff.ACTION_RESTART_INTERNAL"
+    private const val TAG_INTENTIONAL_REMOVE = "intentional_remove"
 
     @Volatile
     private var instance: StatusBarScreenOffService? = null

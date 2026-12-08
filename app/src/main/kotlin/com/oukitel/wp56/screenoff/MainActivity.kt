@@ -51,6 +51,7 @@ class MainActivity : Activity() {
   private lateinit var statusTitleText: TextView
   private lateinit var statusDetailText: TextView
   private lateinit var restartButton: Button
+  private lateinit var shortcutWarningCard: LinearLayout
   private lateinit var batteryButton: Button
   private lateinit var zoneSpinner: Spinner
   private lateinit var actionSpinner: Spinner
@@ -223,7 +224,7 @@ class MainActivity : Activity() {
 
     when {
       connected -> {
-        statusTitleText.text = "Servicio Activo (v2.3)"
+        statusTitleText.text = "Servicio Activo (v2.4)"
         statusDetailText.text = "ACTIVO — $selectedAction • $selectedZone"
         actionButton.text = "Abrir Ajustes de Accesibilidad"
         testDoubleTapBox.visibility = View.VISIBLE
@@ -241,6 +242,9 @@ class MainActivity : Activity() {
         testDoubleTapBox.visibility = View.GONE
       }
     }
+
+    shortcutWarningCard.visibility =
+      if (DebugLogger.isAccessibilityShortcutEnabledForUs(this)) View.VISIBLE else View.GONE
 
     if (isIgnoringBatteryOptimizations()) {
       batteryButton.visibility = View.GONE
@@ -527,6 +531,45 @@ class MainActivity : Activity() {
       bottomMargin = dp(14)
     }
     container.addView(restartButton, restartParams)
+
+    // Warning card if the bottom-right Accessibility Shortcut (person icon) is turned ON for this app
+    shortcutWarningCard = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(16), dp(14), dp(16), dp(14))
+      background = roundedRect(
+        Color.parseColor("#FFF3E0"),
+        dp(12).toFloat(),
+        Color.parseColor("#FB8C00"),
+        dp(1),
+      )
+      visibility = View.GONE
+
+      val warnTitle = TextView(this@MainActivity).apply {
+        text = "⚠️ Desactiva el «Acceso directo» (muñequito 🧍)"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(Color.parseColor("#E65100"))
+      }
+      val warnDesc = TextView(this@MainActivity).apply {
+        text = "Tienes activado el botón de acceso directo junto a Atrás (◁). Al rozarlo sin querer, Android apaga el servicio. Toca aquí → Apagar Pantalla Double Touch → apaga SOLO «Acceso directo»."
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        setTextColor(Color.parseColor("#4E342E"))
+        setPadding(0, dp(4), 0, 0)
+      }
+      addView(warnTitle)
+      addView(warnDesc)
+      setOnClickListener {
+        startActivity(
+          Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          },
+        )
+      }
+    }
+    val warnParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+      bottomMargin = dp(14)
+    }
+    container.addView(shortcutWarningCard, warnParams)
 
     // Battery Optimization Exemption Button
     batteryButton = Button(this).apply {
