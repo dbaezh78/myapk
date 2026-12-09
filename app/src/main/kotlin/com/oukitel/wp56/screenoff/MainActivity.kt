@@ -175,7 +175,7 @@ class MainActivity : Activity() {
     try {
       val shareIntent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Registro Double Touch (v2.3)")
+        putExtra(Intent.EXTRA_SUBJECT, "Registro Double Touch (v2.6)")
         putExtra(Intent.EXTRA_TEXT, buildFullExportText())
       }
       startActivity(Intent.createChooser(shareIntent, "Enviar registro (Log)"))
@@ -224,7 +224,7 @@ class MainActivity : Activity() {
 
     when {
       connected -> {
-        statusTitleText.text = "Servicio Activo (v2.5)"
+        statusTitleText.text = "Servicio Activo (v2.6)"
         statusDetailText.text = "ACTIVO — $selectedAction • $selectedZone"
         actionButton.text = "Abrir Ajustes de Accesibilidad"
         testDoubleTapBox.visibility = View.VISIBLE

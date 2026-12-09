@@ -26,6 +26,7 @@ import android.hardware.camera2.CameraManager
 import android.location.LocationManager
 import android.media.AudioManager
 import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -167,8 +168,31 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
     }
   }
 
+  private var lastWidgetBatteryPercent: Int = -1
+  private var lastWidgetBatteryCharging: Boolean = false
+
   private val systemStateReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
+      if (intent?.action == Intent.ACTION_BATTERY_CHANGED) {
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val percent = if (level >= 0 && scale > 0) {
+          ((level * 100f) / scale).toInt().coerceIn(0, 100)
+        } else {
+          -1
+        }
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING
+        if (percent == lastWidgetBatteryPercent && isCharging == lastWidgetBatteryCharging) {
+          return
+        }
+        lastWidgetBatteryPercent = percent
+        lastWidgetBatteryCharging = isCharging
+        if (!isScreenInteractive) return
+        if (WidgetControlCatalog.ID_BATTERY_LEVEL !in AppPreferences.getWidgetButtons(applicationContext)) {
+          return
+        }
+      }
       QuickControlsWidgetProvider.updateAllWidgets(applicationContext)
     }
   }
@@ -210,6 +234,9 @@ class StatusBarScreenOffService : AccessibilityService(), SensorEventListener {
       addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
       addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
       addAction(LocationManager.MODE_CHANGED_ACTION)
+      addAction(Intent.ACTION_BATTERY_CHANGED)
+      addAction(Intent.ACTION_POWER_CONNECTED)
+      addAction(Intent.ACTION_POWER_DISCONNECTED)
     }
     registerReceiverCompat(systemStateReceiver, systemFilter)
 

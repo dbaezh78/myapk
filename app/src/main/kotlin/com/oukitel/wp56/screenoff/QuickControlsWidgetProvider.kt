@@ -147,17 +147,28 @@ class QuickControlsWidgetProvider : AppWidgetProvider() {
     ) {
       val isActive = WidgetControlCatalog.isControlActive(context, item.id)
       val bgRes = if (isActive) R.drawable.widget_btn_on else R.drawable.widget_btn_off
-      val iconRes = if (!isActive && item.altIconRes != item.iconRes) item.altIconRes else item.iconRes
+      val iconRes = WidgetControlCatalog.getDisplayIconRes(context, item, isActive)
       val label = WidgetControlCatalog.getDisplayLabel(context, item, isActive)
+
+      val iconAlpha: Int
+      val textColor: Int
+      if (item.id == WidgetControlCatalog.ID_BATTERY_LEVEL) {
+        val status = WidgetControlCatalog.getBatteryStatus(context)
+        iconAlpha = 255
+        textColor = when {
+          !status.isCharging && status.percent in 0..15 -> Color.parseColor("#FFAB91")
+          else -> Color.WHITE
+        }
+      } else {
+        iconAlpha = if (isActive) 255 else 145
+        textColor = if (isActive) Color.WHITE else Color.parseColor("#B8FFFFFF")
+      }
 
       views.setInt(SLOT_CONTAINER_IDS[slotIndex], "setBackgroundResource", bgRes)
       views.setImageViewResource(SLOT_ICON_IDS[slotIndex], iconRes)
-      views.setInt(SLOT_ICON_IDS[slotIndex], "setImageAlpha", if (isActive) 255 else 145)
+      views.setInt(SLOT_ICON_IDS[slotIndex], "setImageAlpha", iconAlpha)
       views.setTextViewText(SLOT_LABEL_IDS[slotIndex], label)
-      views.setTextColor(
-        SLOT_LABEL_IDS[slotIndex],
-        if (isActive) Color.WHITE else Color.parseColor("#B8FFFFFF"),
-      )
+      views.setTextColor(SLOT_LABEL_IDS[slotIndex], textColor)
 
       val pendingIntent = buildPendingIntent(context, slotIndex, item)
       views.setOnClickPendingIntent(SLOT_CONTAINER_IDS[slotIndex], pendingIntent)

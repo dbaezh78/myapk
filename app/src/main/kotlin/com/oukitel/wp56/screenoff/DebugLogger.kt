@@ -152,7 +152,7 @@ object DebugLogger {
     val snap = StatusBarScreenOffService.getDiagnosticSnapshot()
 
     return buildString {
-      appendLine("=== DIAGNOSTICO DOUBLE TOUCH (v2.5) ===")
+      appendLine("=== DIAGNOSTICO DOUBLE TOUCH (v2.6) ===")
       appendLine("Dispositivo: ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
       appendLine("PID actual: ${Process.myPid()} | Bateria sin restriccion: ${if (ignoringBat) "SI" else "NO"}")
       appendLine("Servicio conectado: ${if (connected) "SI" else "NO"} | Activo en Ajustes: ${if (enabledSettings) "SI" else "NO"}")

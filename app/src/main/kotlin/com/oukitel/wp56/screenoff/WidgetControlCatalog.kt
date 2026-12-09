@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.location.LocationManager
@@ -13,10 +14,16 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.nfc.NfcAdapter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+
+data class BatteryStatus(
+  val percent: Int,
+  val isCharging: Boolean,
+)
 
 data class WidgetControlItem(
   val id: String,
@@ -33,6 +40,7 @@ object WidgetControlCatalog {
   const val ID_BLUETOOTH = "bluetooth"
   const val ID_VOLUME = "volume"
   const val ID_BATTERY_SAVER = "battery_saver"
+  const val ID_BATTERY_LEVEL = "battery_level"
   const val ID_RESTART_TOUCH = "restart_touch"
   const val ID_FLASHLIGHT = "flashlight"
   const val ID_MOBILE_DATA = "mobile_data"
@@ -86,6 +94,14 @@ object WidgetControlCatalog {
       fullName = "Ahorro de batería",
       description = "Enciende o apaga el ahorro de batería directamente",
       iconRes = R.drawable.ic_qs_battery_saver,
+      needsActivityLaunch = true,
+    ),
+    WidgetControlItem(
+      id = ID_BATTERY_LEVEL,
+      shortLabel = "Batería",
+      fullName = "Porcentaje de batería",
+      description = "Muestra el % de batería actual (y si está cargando) en el widget",
+      iconRes = R.drawable.ic_qs_battery,
       needsActivityLaunch = true,
     ),
     WidgetControlItem(
@@ -193,6 +209,34 @@ object WidgetControlCatalog {
   @Volatile
   var isTorchEnabled: Boolean = false
 
+  fun getBatteryStatus(context: Context): BatteryStatus {
+    return try {
+      val intent = context.applicationContext.registerReceiver(
+        null,
+        IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+      )
+      val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+      val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+      var percent = if (level >= 0 && scale > 0) {
+        ((level * 100f) / scale).toInt().coerceIn(0, 100)
+      } else {
+        -1
+      }
+      if (percent < 0) {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val cap = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (cap in 0..100) {
+          percent = cap
+        }
+      }
+      val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+      val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING
+      BatteryStatus(percent = percent, isCharging = isCharging)
+    } catch (_: Exception) {
+      BatteryStatus(percent = -1, isCharging = false)
+    }
+  }
+
   fun isControlActive(context: Context, id: String): Boolean {
     return when (id) {
       ID_WIFI -> {
@@ -229,6 +273,7 @@ object WidgetControlCatalog {
           false
         }
       }
+      ID_BATTERY_LEVEL -> getBatteryStatus(context).isCharging
       ID_RESTART_TOUCH -> StatusBarScreenOffService.isConnectedNow()
       ID_FLASHLIGHT -> isTorchEnabled
       ID_MOBILE_DATA -> {
@@ -300,9 +345,29 @@ object WidgetControlCatalog {
     }
   }
 
+  fun getDisplayIconRes(context: Context, item: WidgetControlItem, isActive: Boolean): Int {
+    if (item.id == ID_BATTERY_LEVEL) {
+      val status = getBatteryStatus(context)
+      return when {
+        status.isCharging -> R.drawable.ic_qs_battery_charging
+        status.percent in 0..20 -> R.drawable.ic_qs_battery_low
+        else -> R.drawable.ic_qs_battery
+      }
+    }
+    return if (!isActive && item.altIconRes != item.iconRes) item.altIconRes else item.iconRes
+  }
+
   fun getDisplayLabel(context: Context, item: WidgetControlItem, isActive: Boolean): String {
     return when (item.id) {
       ID_VOLUME -> if (isActive) "Sonido" else "Silencio"
+      ID_BATTERY_LEVEL -> {
+        val status = getBatteryStatus(context)
+        when {
+          status.percent < 0 -> "--%"
+          status.isCharging -> "⚡${status.percent}%"
+          else -> "${status.percent}%"
+        }
+      }
       ID_RESTART_TOUCH -> if (isActive) "Reiniciar" else "Activar"
       else -> item.shortLabel
     }
@@ -314,6 +379,7 @@ object WidgetControlCatalog {
       ID_BLUETOOTH -> handleBluetooth(context)
       ID_VOLUME -> handleVolumeToggle(context)
       ID_BATTERY_SAVER -> handleBatterySaver(context)
+      ID_BATTERY_LEVEL -> handleBatteryLevel(context)
       ID_RESTART_TOUCH -> StatusBarScreenOffService.restartFromUserAction(context, fromActivity)
       ID_FLASHLIGHT -> handleFlashlightToggle(context)
       ID_MOBILE_DATA -> handleMobileData(context)
@@ -546,6 +612,19 @@ object WidgetControlCatalog {
       if (!safeStartActivity(context, fallback)) {
         safeStartActivity(context, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
       }
+    }
+  }
+
+  private fun handleBatteryLevel(context: Context) {
+    val status = getBatteryStatus(context)
+    val label = when {
+      status.percent < 0 -> "Batería desconocida"
+      status.isCharging -> "Batería: ${status.percent}% (Cargando)"
+      else -> "Batería: ${status.percent}%"
+    }
+    Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
+    if (!safeStartActivity(context, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))) {
+      safeStartActivity(context, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
     }
   }
 
